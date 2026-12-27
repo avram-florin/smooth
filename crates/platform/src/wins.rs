@@ -574,9 +574,19 @@ unsafe extern "system" fn banner(_: HWINEVENTHOOK, ev: u32, h: HWND, obj: i32, c
     }
     if ev == EVENT_OBJECT_CLOAKED {
         KNOWN.set(false);
+        *AWAY.lock().unwrap() = None;
         return OUT.store(0, Relaxed);
     }
-    if !NO_BANNERS.load(Relaxed) || OUT.load(Relaxed) == id(h) {
+    if OUT.load(Relaxed) == id(h) {
+        return;
+    }
+    let mut r = RECT::default();
+    let there = !cloaked(h) && unsafe { GetWindowRect(h, &mut r) }.is_ok() && r.top < BELOW;
+    if !NO_BANNERS.load(Relaxed) {
+        if there {
+            // It may stay, so there is no other place to bring it back to.
+            *AWAY.lock().unwrap() = None;
+        }
         return;
     }
     unsafe {
@@ -589,8 +599,7 @@ unsafe extern "system" fn banner(_: HWINEVENTHOOK, ev: u32, h: HWND, obj: i32, c
                 let _ = UnhookWinEvent(old);
             }
         }
-        let mut r = RECT::default();
-        if !cloaked(h) && GetWindowRect(h, &mut r).is_ok() && r.top < BELOW {
+        if there {
             *AWAY.lock().unwrap() = Some((id(h), r.left, r.top));
             put(h, r.left, BELOW);
             tell(Change::Banner { first: !KNOWN.replace(true) });
