@@ -223,6 +223,10 @@ pub struct App {
     /// What Windows shows the volume in, and whether the pill does it instead.
     bubble: (isize, smooth_core::bubble::Bubble),
     banner: smooth_core::banner::Banner,
+    /// The newest notification that came while a card was pointed at.
+    next_note: Option<notify::Note>,
+    /// Not before this, or a second click on the card before it would hit it.
+    next_at: Option<Instant>,
     /// The last version of a screenshot that is being drawn on.
     pub sketch: Option<u64>,
     /// What is being dragged into another program.
@@ -327,6 +331,8 @@ impl App {
             shots: Default::default(),
             bubble: Default::default(),
             banner: Default::default(),
+            next_note: None,
+            next_at: None,
             sketch: None,
             taking: None,
             reveal: false,
@@ -526,7 +532,7 @@ impl App {
         }
         // When does what the pill shows run out?
         let now = Instant::now();
-        let ends = [self.st.volume_until, self.st.toast.as_ref().map(|t| t.until), self.st.code.as_ref().map(|c| c.until), self.st.shot.map(|s| s.until)];
+        let ends = [self.st.volume_until, self.st.toast.as_ref().map(|t| t.until), self.st.code.as_ref().map(|c| c.until), self.st.shot.map(|s| s.until), self.next_at];
         if let Some(t) = ends.into_iter().flatten().filter(|t| *t > now).min() {
             self.cancel(Tick::Pill);
             self.at(Tick::Pill, t);
@@ -589,6 +595,12 @@ impl App {
                 }
                 if self.st.toast.as_ref().is_some_and(|t| t.until <= now) {
                     self.st.toast = None;
+                }
+                if self.st.toast.is_none() && self.next_at.is_none_or(|t| t <= now) {
+                    let there = |n: &notify::Note| n.id == 0 || self.st.notes.iter().any(|o| o.id == n.id);
+                    if let Some(n) = self.next_note.take().filter(|n| self.shows_notes() && there(n)) {
+                        self.show_note(n);
+                    }
                 }
                 if self.st.code.as_ref().is_some_and(|c| c.until <= now) {
                     self.st.code = None;
@@ -1871,8 +1883,11 @@ impl App {
     /// Bring the banner back. It shows what is on the card as well, except for what Windows does not know about.
     fn let_banner(&mut self) -> bool {
         let there = wins::let_banner();
-        if there && self.st.toast.take_if(|t| t.note.id != 0).is_some() {
-            self.dirty |= topic::NOTES;
+        if there {
+            self.next_note = None;
+            if self.st.toast.take_if(|t| t.note.id != 0).is_some() {
+                self.dirty |= topic::NOTES;
+            }
         }
         there
     }
@@ -1898,10 +1913,6 @@ impl App {
         if self.st.cfg.alerts.agents != Agents::Off && self.st.t3().is_some_and(|a| a.id == self.st.sender(&n)) {
             return;
         }
-        if self.st.cfg.card().is_some() && wins::banner_out() {
-            return;
-        }
-        let secs = Duration::from_secs(self.st.cfg.alerts.seconds as u64);
         if self.st.cfg.alerts.codes {
             if let Some(d) = smooth_core::codes::find(&format!("{}\n{}", n.title, n.body)) {
                 let from = if n.title.is_empty() { n.app.clone() } else { n.title.clone() };
@@ -1911,10 +1922,31 @@ impl App {
                 return;
             }
         }
-        if (self.st.cfg.alerts.in_pill || self.st.cfg.card().is_some()) && !self.quiet() {
-            self.st.toast = Some(Toast { note: n, until: Instant::now() + secs, to: To::Sender });
-            self.dirty |= topic::NOTES;
+        if self.st.cfg.card().is_some() && wins::banner_out() {
+            return;
         }
+        if self.shows_notes() {
+            if self.st.toast.is_some() && matches!(self.hover, Some((_, Slot::Note, _))) {
+                // A click must not hit another one than was pointed at.
+                self.next_note = Some(n);
+                return;
+            }
+            self.show_note(n);
+        }
+    }
+    fn shows_notes(&self) -> bool {
+        (self.st.cfg.alerts.in_pill || self.st.cfg.card().is_some()) && !self.quiet()
+    }
+    fn show_note(&mut self, note: notify::Note) {
+        let until = Instant::now() + Duration::from_secs(self.st.cfg.alerts.seconds as u64);
+        self.st.toast = Some(Toast { note, until, to: To::Sender });
+        (self.next_note, self.next_at) = (None, None);
+        self.dirty |= topic::NOTES;
+    }
+    /// The card was closed. If another one waits, it comes a moment later.
+    pub fn note_closed(&mut self) {
+        self.st.toast = None;
+        self.next_at = self.next_note.is_some().then(|| Instant::now() + Duration::from_secs(1));
     }
     /// A message of our own.
     pub fn say(&mut self, title: &str, body: &str) {
@@ -2265,6 +2297,8 @@ impl App {
         self.quit = true;
     }
     fn leave(&mut self) {
+        // One that was put away would stay there until the next one.
+        wins::let_banner();
         self.screen_time();
         self.save();
         audio::stop_listening();

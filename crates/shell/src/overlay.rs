@@ -423,14 +423,18 @@ impl Overlay {
                 _ => layout::above(st, cx.ctx, p.from, s, 10.0),
             }
         };
-        let slots = [
+        // From the bottom up, the reverse of `hit`.
+        let mut slots = [
             (&mut self.pop, floating(&panel, false), edge),
             (&mut self.sheet, floating(&panel, true), (0.5, 0.5)),
             (&mut self.note, note, (0.5, 0.5)),
             (&mut self.menu, menu, (0.0, 0.0)),
             (&mut self.tip, tip, edge),
         ];
-        for (slot, want, anchor) in slots {
+        for i in 0..slots.len() {
+            let (below, above) = slots.split_at_mut(i + 1);
+            let (slot, want, anchor) = &mut below[i];
+            let (want, anchor) = (want.take(), *anchor);
             match (slot.as_mut(), want) {
                 (Some(s), Some(p)) => {
                     let r = rect_of(&p);
@@ -442,7 +446,10 @@ impl Overlay {
                 (None, Some(p)) => {
                     let r = rect_of(&p);
                     let s = Surface::new(&cx, &self.style, size, &p.what, r, anchor)?;
-                    self.panels.Children()?.InsertAtTop(&s.glass.root)?;
+                    match above.iter().find_map(|a| a.0.as_ref()) {
+                        Some(a) => self.panels.Children()?.InsertBelow(&s.glass.root, &a.glass.root)?,
+                        None => self.panels.Children()?.InsertAtTop(&s.glass.root)?,
+                    }
                     let at = match &p.what {
                         What::Menu(_) => (p.from.x, p.from.y),
                         _ if anchor == (0.5, 0.5) => (r.cx(), r.cy()),
@@ -450,7 +457,7 @@ impl Overlay {
                     };
                     let time = if p.what == What::Switcher { motion.popover().mul_f32(0.6) } else { motion.popover() };
                     s.glass.pop_in((at.0 * self.scale, at.1 * self.scale), time)?;
-                    *slot = Some(s);
+                    **slot = Some(s);
                 }
                 (Some(_), None) => {
                     let s = slot.take().unwrap();
