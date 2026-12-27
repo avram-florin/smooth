@@ -6,7 +6,8 @@ use smooth_core::layout::land;
 use smooth_core::{rect, Rect};
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
+use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering::Relaxed};
+use std::sync::Mutex;
 use std::time::{Duration, Instant};
 use windows::core::*;
 use windows::Win32::Foundation::*;
@@ -533,8 +534,80 @@ pub enum Change {
     Moved,
     /// A taskbar window of Explorer was shown.
     Taskbar,
+    /// A banner of Windows was put away; whether it is the first since there was none.
+    Banner { first: bool },
     /// A window like the one Windows shows the volume in; which one.
     Bubble(isize),
+}
+
+/// Keep the banners of Windows off the screen, because we show what they say.
+pub static NO_BANNERS: AtomicBool = AtomicBool::new(false);
+/// The one that is needed, until it goes.
+static OUT: AtomicIsize = AtomicIsize::new(0);
+/// The banner that was put away, and its place.
+static AWAY: Mutex<Option<(isize, i32, i32)>> = Mutex::new(None);
+/// Below every screen.
+const BELOW: i32 = 30000;
+
+/// The window all banners share. Its name depends on the language, and the notification centre belongs to the same
+/// program, but is narrower.
+fn is_banner(h: HWND) -> bool {
+    unsafe {
+        let (mut r, mut p) = (RECT::default(), 0);
+        if class(h) != "Windows.UI.Core.CoreWindow" || GetWindowRect(h, &mut r).is_err() || !banner_wide(r.right - r.left, GetDpiForWindow(h)) {
+            return false;
+        }
+        GetWindowThreadProcessId(h, Some(&mut p));
+        process_path(p).is_some_and(|e| file_stem(&e).eq_ignore_ascii_case("ShellExperienceHost"))
+    }
+}
+fn banner_wide(w: i32, dpi: u32) -> bool {
+    (w * 96 - 396 * dpi as i32).abs() <= 2 * 96
+}
+fn put(h: HWND, x: i32, y: i32) {
+    let _ = unsafe { SetWindowPos(h, None, x, y, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS) };
+}
+/// Windows gives a banner its place again each time, so nothing has to be put back when we end, however that happens.
+unsafe extern "system" fn banner(_: HWINEVENTHOOK, ev: u32, h: HWND, obj: i32, child: i32, _: u32, _: u32) {
+    if obj != OBJID_WINDOW.0 || child != 0 || !is_banner(h) {
+        return;
+    }
+    if ev == EVENT_OBJECT_CLOAKED {
+        KNOWN.set(false);
+        return OUT.store(0, Relaxed);
+    }
+    if !NO_BANNERS.load(Relaxed) || OUT.load(Relaxed) == id(h) {
+        return;
+    }
+    unsafe {
+        // It gets its place, and another for each that joins it, after it is there.
+        let thread = GetWindowThreadProcessId(h, None);
+        if BANNER.get().is_none_or(|b| b.0 != thread) {
+            let e = EVENT_OBJECT_LOCATIONCHANGE;
+            let new = SetWinEventHook(e, e, None, Some(banner), 0, thread, WINEVENT_OUTOFCONTEXT);
+            if let Some((_, old)) = BANNER.replace(Some((thread, new))) {
+                let _ = UnhookWinEvent(old);
+            }
+        }
+        let mut r = RECT::default();
+        if !cloaked(h) && GetWindowRect(h, &mut r).is_ok() && r.top < BELOW {
+            *AWAY.lock().unwrap() = Some((id(h), r.left, r.top));
+            put(h, r.left, BELOW);
+            tell(Change::Banner { first: !KNOWN.replace(true) });
+        }
+    }
+}
+/// Bring back the banner that was just put away. `false` if there is none.
+pub fn let_banner() -> bool {
+    let Some((h, x, y)) = AWAY.lock().unwrap().take().filter(|b| !cloaked(hwnd(b.0))) else { return false };
+    OUT.store(h, Relaxed);
+    put(hwnd(h), x, y);
+    true
+}
+/// Whether one that was brought back is still there. Those that come meanwhile join it.
+pub fn banner_out() -> bool {
+    let h = OUT.load(Relaxed);
+    h != 0 && unsafe { IsWindow(Some(hwnd(h))).as_bool() } && !cloaked(hwnd(h))
 }
 
 /// Report `Change::Moved` as well.
@@ -545,8 +618,20 @@ const MOVES: Duration = Duration::from_millis(50);
 thread_local! {
     static POST: RefCell<Option<Post<Change>>> = const { RefCell::new(None) };
     static FOLLOWED: Cell<Option<HWINEVENTHOOK>> = const { Cell::new(None) };
+    /// Whether the banner that is there has been told about.
+    static KNOWN: Cell<bool> = const { Cell::new(false) };
+    /// The thread of the banners, and what listens to it.
+    static BANNER: Cell<Option<(u32, HWINEVENTHOOK)>> = const { Cell::new(None) };
     static MOVED: Cell<Option<Instant>> = const { Cell::new(None) };
     static SHOWN: Cell<Option<Instant>> = const { Cell::new(None) };
+}
+
+fn tell(what: Change) {
+    POST.with_borrow(|p| {
+        if let Some(p) = p {
+            p(what)
+        }
+    });
 }
 
 /// Watch for what the shell hook does not report. Runs on its own thread; costs nothing while nothing happens.
@@ -588,13 +673,6 @@ pub fn watch(post: Post<Change>) {
         };
         tell(what);
     }
-    fn tell(what: Change) {
-        POST.with_borrow(|p| {
-            if let Some(p) = p {
-                p(what)
-            }
-        });
-    }
     /// Places are reported for everything that moves, the pointer included, so listen to one thread only.
     fn follow(h: HWND) {
         unsafe {
@@ -621,6 +699,7 @@ pub fn watch(post: Post<Change>) {
         ] {
             SetWinEventHook(a, b, None, Some(hook), 0, 0, WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS);
         }
+        SetWinEventHook(EVENT_OBJECT_CLOAKED, EVENT_OBJECT_UNCLOAKED, None, Some(banner), 0, 0, WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS);
         follow(GetForegroundWindow());
         let mut m = MSG::default();
         while GetMessageW(&mut m, None, 0, 0).as_bool() {
@@ -658,6 +737,13 @@ pub fn describe(exe: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_banner_is_wider_than_the_notification_centre() {
+        // As measured at 175 %.
+        assert!(banner_wide(693, 168) && !banner_wide(630, 168) && !banner_wide(1, 168));
+        assert!(banner_wide(396, 96) && banner_wide(495, 120) && !banner_wide(360, 96));
+    }
 
     #[test]
     fn a_window_shows_the_icon_it_was_given() {

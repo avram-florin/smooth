@@ -111,17 +111,7 @@ fn whole(st: &State, i: Island) -> Option<(String, Act)> {
     let w = |s: &'static str| Some((tr(s).to_string(), Act::Toggle(What::Widget(i))));
     match i {
         Island::Pill => Some(match st.pill() {
-            Pill::Toast => {
-                let t = st.toast.as_ref()?;
-                (
-                    format!("{}: {}. {}", t.note.app, t.note.title, t.note.body),
-                    match &t.to {
-                        To::Sender => Act::NoteOpen(t.note.id),
-                        To::Thread(id) => Act::Agent(id.clone()),
-                        To::Update => Act::Open(What::Update),
-                    },
-                )
-            }
+            Pill::Toast => super::note::whole(st.toast.as_ref()?),
             Pill::Agents => match st.busy_agents()[..] {
                 [a] => (format!("{}: {}", a.title, doing(a.phase)), Act::Agent(a.id.clone())),
                 _ => ("T3 Code".into(), st.t3().map_or(Act::Toggle(What::Home), |a| Act::App(a.id.clone()))),
@@ -652,12 +642,7 @@ fn pill(f: &mut Flow, st: &State) {
         Pill::Toast => {
             let Some(Toast { note: n, .. }) = &st.toast else { return };
             f.gap(16.0);
-            f.add(32.0, |ui, r| match smooth_core::color::Color::parse(&n.body) {
-                _ if !n.aumid.is_empty() || n.face.is_some() => ui.sender(n, r.center(34.0, 34.0)),
-                Some(picked) => ui.p.fill(r.center(30.0, 30.0), 9.0, picked),
-                None if n.app == smooth_core::APP => super::welcome::mark(ui, r.center(26.0, 26.0)),
-                None => ui.p.icon(g::BELL, r, 20.0, c.dim),
-            });
+            f.add(32.0, |ui, r| super::note::face(ui, n, r));
             f.gap(13.0);
             let body = n.body.replace('\n', " · ");
             let w = f.sh.measure(&n.title, 13.5, 600, None).0.max(f.sh.measure(&body, 12.5, 400, None).0).clamp(150.0, 330.0).ceil() + 2.0;

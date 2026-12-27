@@ -49,6 +49,10 @@ choice!(
     /// What the disk island tells: the space that is left, or how busy the drive is.
     DiskShows { Free, Activity }
 );
+choice!(
+    /// Where notifications have a card of their own, if at all.
+    Corner { Off, TopLeft, TopRight, BottomLeft, BottomRight }
+);
 choice!(Glass { Live, Wallpaper, Solid });
 choice!(Theme { Dark, Light, Auto });
 choice!(MotionStyle { Springy, Calm });
@@ -261,6 +265,8 @@ pub struct SearchCfg {
 pub struct Alerts {
     pub do_not_disturb: bool,
     pub in_pill: bool,
+    /// Where they show on a card of their own while they are not in the pill.
+    pub card: Corner,
     pub codes: bool,
     pub seconds: u32,
     pub agents: Agents,
@@ -376,7 +382,7 @@ impl Default for SearchCfg {
 }
 impl Default for Alerts {
     fn default() -> Self {
-        Self { do_not_disturb: false, in_pill: true, codes: true, seconds: 6, agents: Agents::Off, shots: true, muted: vec![] }
+        Self { do_not_disturb: false, in_pill: true, card: Corner::Off, codes: true, seconds: 6, agents: Agents::Off, shots: true, muted: vec![] }
     }
 }
 impl Default for Games {
@@ -439,9 +445,13 @@ impl Config {
         c.repair();
         c
     }
+    /// The corner notifications show in, if they do not belong to the pill.
+    pub fn card(&self) -> Option<Corner> {
+        Some(self.alerts.card).filter(|c| !self.alerts.in_pill && *c != Corner::Off)
+    }
     /// Does anything need the notifications of other programs? If not, nobody reads them.
     pub fn reads_notifications(&self) -> bool {
-        self.home.notifications || self.alerts.in_pill || self.alerts.codes
+        self.home.notifications || self.alerts.in_pill || self.card().is_some() || self.alerts.codes
     }
     pub fn repair(&mut self) {
         // A language this version does not have, from a newer one or a typo, follows the system.

@@ -54,6 +54,8 @@ pub enum Tick {
     Paste,
     /// The picture of a screenshot reaches the pill.
     Land,
+    /// Does a banner that was put away have to come back?
+    Banner,
     /// What is being dragged hangs straight again.
     Level,
     Reveal,
@@ -220,6 +222,7 @@ pub struct App {
     pub shots: smooth_core::stash::ShotOffers,
     /// What Windows shows the volume in, and whether the pill does it instead.
     bubble: (isize, smooth_core::bubble::Bubble),
+    banner: smooth_core::banner::Banner,
     /// The last version of a screenshot that is being drawn on.
     pub sketch: Option<u64>,
     /// What is being dragged into another program.
@@ -323,6 +326,7 @@ impl App {
             flight: None,
             shots: Default::default(),
             bubble: Default::default(),
+            banner: Default::default(),
             sketch: None,
             taking: None,
             reveal: false,
@@ -344,6 +348,7 @@ impl App {
         // in build would queue a strip helper per screen ahead of that request.
         a.take_over();
         // Everything else arrives while the bar is already there.
+        a.banners();
         wins::watch(a.link.post(Msg::Windows));
         os::privacy::watch(a.link.post(Msg::InUse));
         os::apps::watch(a.link.post(|()| Msg::AppsChanged));
@@ -578,6 +583,10 @@ impl App {
             }
             Tick::Pill => {
                 let now = Instant::now();
+                // A card stays while it is pointed at.
+                if let (Some(t), Some((_, Slot::Note, _))) = (&mut self.st.toast, self.hover) {
+                    t.until = t.until.max(now + Duration::from_secs(1));
+                }
                 if self.st.toast.as_ref().is_some_and(|t| t.until <= now) {
                     self.st.toast = None;
                 }
@@ -592,6 +601,11 @@ impl App {
             }
             Tick::Paste => self.go_on_pasting(),
             Tick::Land => self.land(),
+            Tick::Banner => {
+                if self.banner.missed() {
+                    wins::let_banner();
+                }
+            }
             Tick::Level => self.level(),
             Tick::Windows => {
                 self.windows();
@@ -989,6 +1003,16 @@ impl App {
                 }
             }
             Msg::Windows(wins::Change::Moved) => self.after(Tick::Look, 60),
+            Msg::Windows(wins::Change::Banner { first }) => {
+                self.to.notes(notify::Cmd::Look);
+                if self.banner.wanted(Instant::now()) && wins::let_banner() {
+                    self.st.toast = None;
+                    self.dirty |= topic::NOTES;
+                } else if first {
+                    self.banner.shown(Instant::now());
+                    self.after(Tick::Banner, 2500);
+                }
+            }
             Msg::Windows(wins::Change::Bubble(h)) => {
                 self.bubble.0 = h;
                 if self.bubble.1.window(Instant::now()) {
@@ -1504,6 +1528,7 @@ impl App {
             let id = self.screens[n].m.id;
             let full = self.covered.contains(&id) || self.game && self.covered.is_empty();
             self.screens[n].keep_off(&self.st, full);
+            self.banners();
             let s = &self.screens[n];
             let away = full || self.st.cfg.bar.hide == Hide::Always || self.reached.contains(&id);
             // It does not leave from under the pointer, except for something that is full screen.
@@ -1523,7 +1548,7 @@ impl App {
                 away,
                 revealed: self.revealed == Some(id),
                 used: panel == Some(false) && !shot || panel.is_none() && menu,
-                middle: panel == Some(true) || cargo || self.shown.picker.as_ref().is_some_and(|p| p.monitor == id),
+                middle: panel == Some(true) || cargo || s.card(&self.st).is_some() || self.shown.picker.as_ref().is_some_and(|p| p.monitor == id),
                 news: pointed || shot || self.news(full),
             });
             if s.side != side {
@@ -1543,7 +1568,7 @@ impl App {
         // A code is offered for longer than anyone wants the pill in the way.
         let code = st.code.as_ref().is_some_and(|c| c.until > now && (c.copied || c.until - now + secs > CODE));
         let shot = st.shot.is_some_and(|s| s.until > now);
-        st.volume_until.is_some_and(|t| t > now) || !full && (shot || st.toast.as_ref().is_some_and(|t| t.until > now) || code)
+        st.volume_until.is_some_and(|t| t > now) || !full && (shot || st.cfg.card().is_none() && st.toast.as_ref().is_some_and(|t| t.until > now) || code)
     }
     /// Where the pointer is on the desktop. Automatic checks only pretend to have one.
     pub fn pointer(&self) -> (i32, i32) {
@@ -1824,6 +1849,15 @@ impl App {
             notify::Event::All(v, new) => {
                 self.st.notes_denied = false;
                 self.st.notes = v;
+                if !new.is_empty() {
+                    self.banner.told(Instant::now());
+                }
+                // Even from an app that is muted, or for the second time. The banner that is there may be an older one on
+                // its way out, so the next one may come as well.
+                if self.st.cfg.card().is_some() && self.st.notes.iter().any(|n| n.asks && new.contains(&n.id)) {
+                    self.banner.asked(Instant::now());
+                    wins::let_banner();
+                }
                 // Pictures of people go when their messages do.
                 let notes = &self.st.notes;
                 self.st.icons.borrow_mut().retain(|k, _| k.strip_prefix(FACE).is_none_or(|p| notes.iter().any(|n| n.face.as_ref().is_some_and(|f| f.path == p))));
@@ -1833,7 +1867,13 @@ impl App {
                 }
             }
         }
+        self.banners();
         self.dirty |= topic::NOTES;
+    }
+    /// What shows on a card needs no banner of Windows. Where there can be no card, there is only the banner.
+    fn banners(&self) {
+        let cards = self.st.cfg.card().is_some() && !self.st.notes_denied && self.screens.iter().any(|s| s.has_cards(&self.st));
+        wins::NO_BANNERS.store(cards, Relaxed);
     }
     pub fn quiet(&self) -> bool {
         self.st.cfg.alerts.do_not_disturb || self.st.timer.as_ref().is_some_and(|t| t.focus && t.paused.is_none())
@@ -1852,6 +1892,9 @@ impl App {
         if self.st.cfg.alerts.agents != Agents::Off && self.st.t3().is_some_and(|a| a.id == self.st.sender(&n)) {
             return;
         }
+        if self.st.cfg.card().is_some() && wins::banner_out() {
+            return;
+        }
         let secs = Duration::from_secs(self.st.cfg.alerts.seconds as u64);
         if self.st.cfg.alerts.codes {
             if let Some(d) = smooth_core::codes::find(&format!("{}\n{}", n.title, n.body)) {
@@ -1862,14 +1905,14 @@ impl App {
                 return;
             }
         }
-        if self.st.cfg.alerts.in_pill && !self.quiet() {
+        if (self.st.cfg.alerts.in_pill || self.st.cfg.card().is_some()) && !self.quiet() {
             self.st.toast = Some(Toast { note: n, until: Instant::now() + secs, to: To::Sender });
             self.dirty |= topic::NOTES;
         }
     }
     /// A message of our own.
     pub fn say(&mut self, title: &str, body: &str) {
-        let n = notify::Note { id: 0, app: smooth_core::APP.into(), aumid: String::new(), title: title.into(), body: body.into(), at: util::now(), face: None, link: None };
+        let n = notify::Note { id: 0, app: smooth_core::APP.into(), aumid: String::new(), title: title.into(), body: body.into(), at: util::now(), face: None, link: None, asks: false };
         self.st.toast = Some(Toast { note: n, until: Instant::now() + Duration::from_secs(self.st.cfg.alerts.seconds as u64), to: To::Sender });
         crate::uia::announce(self, &format!("{title} {body}"));
         self.dirty |= topic::NOTES;
@@ -1955,7 +1998,7 @@ impl App {
                 let id = self.st.apps.iter().find(|a| a.target.eq_ignore_ascii_case(&exe)).map_or(exe, |a| a.id.clone());
                 if !self.st.cfg.alerts.muted.contains(&id) {
                     let app = self.st.app_name(&id);
-                    self.toast(notify::Note { id: 0, app, aumid: id, title, body, at: util::now(), face: None, link: None });
+                    self.toast(notify::Note { id: 0, app, aumid: id, title, body, at: util::now(), face: None, link: None, asks: false });
                 }
             }
         }
@@ -2157,6 +2200,7 @@ impl App {
             self.st.notes.clear();
             self.st.notes_denied = false;
         }
+        self.banners();
         if was.alerts.agents != now.alerts.agents {
             self.after(Tick::Agents, 0);
         }

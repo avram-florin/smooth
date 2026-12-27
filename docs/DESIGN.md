@@ -230,6 +230,10 @@ is shown instead.
 The same text can say where a click leads. An address that anybody can open is opened; what only the sender understands is not guessed at, and the app
 comes forward instead. A message never puts a window away, as a click on the icon does.
 
+Notifications on a card need no banner of Windows. All banners share one window, which is moved below the screens as soon as it shows. Windows gives it its place
+again for the next one, so there is nothing to put back, even after a crash. A call, an alarm or a reminder needs its buttons: that banner comes back and there is no card. So does one
+that nothing new can be found for after a moment. The banner also tells that it is time to look for new notifications, and over something in full screen it is left alone.
+
 ## Uninstalling
 
 Windows has a list of apps and a list of uninstallers, and nothing that ties one to the other. `core/removal.rs` does, by the name without its

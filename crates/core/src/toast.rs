@@ -61,12 +61,21 @@ pub fn face(xml: &str) -> Option<Face> {
     None
 }
 
+/// Whether it waits for an answer, as a call, an alarm and a reminder do. That takes its buttons.
+pub fn asks(xml: &str) -> bool {
+    head(xml).and_then(|t| attr(t, "scenario")).is_some_and(|s| ["alarm", "reminder", "incomingCall"].iter().any(|a| s.eq_ignore_ascii_case(a)))
+}
+/// What the first tag says about all of it.
+fn head(xml: &str) -> Option<&str> {
+    let rest = &xml[xml.find("<toast")? + 6..];
+    Some(&rest[..end_of_tag(rest)?]).filter(|t| t.starts_with(char::is_whitespace))
+}
+
 /// Where a click on it leads, if that is an address anybody can open. Everything else in `launch` is
 /// for the program that sent it.
 pub fn link(xml: &str) -> Option<String> {
-    let rest = &xml[xml.find("<toast")? + 6..];
-    let tag = &rest[..end_of_tag(rest)?];
-    if !tag.starts_with(char::is_whitespace) || !attr(tag, "activationType")?.eq_ignore_ascii_case("protocol") {
+    let tag = head(xml)?;
+    if !attr(tag, "activationType")?.eq_ignore_ascii_case("protocol") {
         return None;
     }
     attr(tag, "launch").filter(|l| is_link(l))
@@ -191,6 +200,15 @@ mod tests {
             r#"<toast activationType="protocol" launch="1a:b"/>"#,
         ] {
             assert_eq!(link(x), None, "{x}");
+        }
+    }
+    #[test]
+    fn knows_what_waits_for_an_answer() {
+        for x in ["<toast scenario='alarm'>", r#"<toast launch="a>b" scenario="incomingCall"><visual/></toast>"#, "<toast scenario = 'Reminder'/>"] {
+            assert!(asks(x), "{x}");
+        }
+        for x in ["", "<toast", "<toast>", "<toast scenario='default'>", "<toast scenario='urgent'>", "<toasts scenario='alarm'>", "<toast><text scenario='alarm'/></toast>"] {
+            assert!(!asks(x), "{x}");
         }
     }
     #[test]

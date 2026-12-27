@@ -93,6 +93,9 @@ If the bar is at the top, panels open below it. Turn the switch off to let the i
 To show the bar on the main monitor alone, turn off *Settings → Bar → On every screen*. With a bar on every screen, *Open apps* below it chooses
 whether each shows all open apps or only those with a window on that screen.
 
+To see notifications on a card in a corner of the screen, turn off *Settings → Notifications → Show in the pill* and choose the corner below it.
+Smooth then keeps the banners of Windows off the screen. Calls, alarms and reminders still show in theirs, because they have buttons to answer with.
+
 Turn on *Settings → Bar → Islands → Show desktop* for a button in the corner that works like <kbd>Win</kbd>+<kbd>D</kbd>.
 Click it to show the desktop and click again to bring your windows back. Drag it along the bar to move it.
 

@@ -2,7 +2,7 @@
 use smooth_compose::Bitmap;
 use smooth_core::agents::{Agent, Phase};
 use smooth_core::color::{Color, Palette};
-use smooth_core::config::{Agents, AppsOn, Config, Island};
+use smooth_core::config::{Agents, AppsOn, Config, Corner, Island};
 use smooth_core::date::{minutes, Date};
 use smooth_core::edit::TextBox;
 use smooth_core::feeds::{Town, Weather};
@@ -43,6 +43,8 @@ pub enum What {
     Carried(isize),
     Menu(Menu),
     Tip(String),
+    /// A notification, on a card in a corner of the screen.
+    Note,
     Settings(Page),
     Welcome(u8),
 }
@@ -591,9 +593,13 @@ impl State {
             own
         }
     }
+    /// The notification to show on a card, and in which corner.
+    pub fn card(&self) -> Option<(Corner, &Toast)> {
+        Some((self.cfg.card()?, self.toast.as_ref().filter(|t| t.until > Instant::now())?))
+    }
     pub fn pill(&self) -> Pill {
         let now = Instant::now();
-        let toast = self.toast.as_ref().map(|t| t.until).filter(|t| *t > now);
+        let toast = self.toast.as_ref().map(|t| t.until).filter(|t| *t > now && self.cfg.card().is_none());
         let shot = self.shot.map(|s| s.until).filter(|t| *t > now);
         if self.volume_until.is_some_and(|t| t > now) {
             Pill::Volume
@@ -686,6 +692,19 @@ mod tests {
         // With a single bar nothing may go missing.
         st.cfg.bar.all_screens = false;
         assert_eq!(shown(&st, 1), "pin0 a2 b1");
+    }
+    #[test]
+    fn a_notification_is_in_the_pill_or_on_a_card() {
+        let mut st = State::new(Config::default(), os::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, language: "en", accent: None });
+        let note = os::notify::Note { id: 1, app: "a".into(), aumid: String::new(), title: "b".into(), body: String::new(), at: 0, face: None, link: None, asks: false };
+        st.toast = Some(Toast { note, until: Instant::now() + Duration::from_secs(60), to: To::Sender });
+        st.cfg.alerts.card = Corner::TopRight;
+        assert!(st.pill() == Pill::Toast && st.card().is_none());
+        st.cfg.alerts.in_pill = false;
+        assert!(st.pill() == Pill::Idle && st.card().is_some_and(|c| c.0 == Corner::TopRight));
+        // Smooth itself still has to be able to say something.
+        st.cfg.alerts.card = Corner::Off;
+        assert!(st.pill() == Pill::Toast && st.card().is_none());
     }
     #[test]
     fn a_holiday_lasts_all_day() {
