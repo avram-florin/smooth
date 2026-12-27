@@ -1,7 +1,7 @@
 //! Notifications that other apps show.
 use crate::sqlite::Db;
 use crate::Post;
-use smooth_core::looks::Looks;
+use smooth_core::looks::{Asks, Looks};
 use smooth_core::toast::{asks, face, lines, link, Face};
 use std::collections::HashSet;
 use std::ffi::CStr;
@@ -41,9 +41,6 @@ pub enum Cmd {
     Remove(u32),
     Clear,
 }
-
-/// How long to leave Windows alone after it had to make its list.
-const APART: Duration = Duration::from_secs(60);
 
 /// Windows counts tenths of a microsecond since 1601.
 const SECOND: i64 = 10_000_000;
@@ -140,8 +137,8 @@ pub fn start(post: Post<Event>) -> Sender<Cmd> {
             post(Event::Denied);
         }
         let mut last: Vec<Note> = vec![];
-        // How often in a row it could not be read, and when Windows was asked instead.
-        let (mut late, mut asked): (u32, Option<Instant>) = (0, None);
+        // How often in a row it could not be read, and when to ask Windows instead.
+        let (mut late, mut asks) = (0, Asks::default());
         let mut seen: Option<HashSet<u32>> = None;
         // The ones the user removed or cleared, kept out until Windows stops listing them.
         let mut gone: HashSet<u32> = HashSet::new();
@@ -153,13 +150,11 @@ pub fn start(post: Post<Event>) -> Sender<Cmd> {
                 Ok(Cmd::Remove(id)) => {
                     let _ = l.RemoveNotification(id);
                     gone.insert(id);
-                    asked = None;
                     looks.again();
                 }
                 Ok(Cmd::Clear) => {
                     let _ = l.ClearNotifications();
                     gone.extend(last.iter().map(|n| n.id));
-                    asked = None;
                     looks.again();
                 }
                 Ok(Cmd::Look) => looks.again(),
@@ -187,12 +182,17 @@ pub fn start(post: Post<Event>) -> Sender<Cmd> {
                 }
                 None => {
                     looks.again();
-                    if asked.is_some_and(|t| t.elapsed() < APART) {
+                    if asks.due(stamp(), Instant::now()) {
+                        let list = l.GetNotificationsAsync(NotificationKinds::Toast).and_then(|a| a.join());
+                        asks.asked(Instant::now(), list.is_ok());
+                        let Ok(list) = list else { continue };
+                        ((&list).into_iter().filter_map(|n| n.Id().ok()).collect(), list.into_iter().filter_map(|n| ask(&n).ok()).collect())
+                    } else if seen.is_some() {
+                        // Still the same, except for what the user got rid of.
+                        (last.iter().map(|n| n.id).chain(gone.iter().copied()).collect(), last.clone())
+                    } else {
                         continue;
                     }
-                    asked = Some(Instant::now());
-                    let Ok(list) = l.GetNotificationsAsync(NotificationKinds::Toast).and_then(|a| a.join()) else { continue };
-                    ((&list).into_iter().filter_map(|n| n.Id().ok()).collect(), list.into_iter().filter_map(|n| ask(&n).ok()).collect())
                 }
             };
             still_gone(&mut gone, &ids);
