@@ -1005,10 +1005,8 @@ impl App {
             Msg::Windows(wins::Change::Moved) => self.after(Tick::Look, 60),
             Msg::Windows(wins::Change::Banner { first }) => {
                 self.to.notes(notify::Cmd::Look);
-                if self.banner.wanted(Instant::now()) && wins::let_banner() {
-                    self.st.toast = None;
-                    self.dirty |= topic::NOTES;
-                } else if first {
+                let brought = self.banner.wanted(Instant::now()) && self.let_banner();
+                if first && !brought {
                     self.banner.shown(Instant::now());
                     self.after(Tick::Banner, 2500);
                 }
@@ -1856,7 +1854,7 @@ impl App {
                 // its way out, so the next one may come as well.
                 if self.st.cfg.card().is_some() && self.st.notes.iter().any(|n| n.asks && new.contains(&n.id)) {
                     self.banner.asked(Instant::now());
-                    wins::let_banner();
+                    self.let_banner();
                 }
                 // Pictures of people go when their messages do.
                 let notes = &self.st.notes;
@@ -1869,6 +1867,14 @@ impl App {
         }
         self.banners();
         self.dirty |= topic::NOTES;
+    }
+    /// Bring the banner back. It shows what is on the card as well, except for what Windows does not know about.
+    fn let_banner(&mut self) -> bool {
+        let there = wins::let_banner();
+        if there && self.st.toast.take_if(|t| t.note.id != 0).is_some() {
+            self.dirty |= topic::NOTES;
+        }
+        there
     }
     /// What shows on a card needs no banner of Windows. Where there can be no card, there is only the banner.
     fn banners(&self) {
