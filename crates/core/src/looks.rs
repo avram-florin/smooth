@@ -63,8 +63,11 @@ impl<M: PartialEq> Asks<M> {
             self.mark = mark;
             return false;
         }
-        let known = answered && mark.is_some() && mark == self.mark;
-        !known && since >= if mark.is_some() { APART } else { BLIND }
+        !(answered && self.knows(&mark)) && since >= if mark.is_some() { APART } else { BLIND }
+    }
+    /// Is this how it was left by the last question, so that there is nothing to wait for?
+    pub fn knows(&self, mark: &Option<M>) -> bool {
+        mark.is_some() && *mark == self.mark
     }
     pub fn asked(&mut self, now: Instant, answered: bool) {
         (self.last, self.mark) = (Some((now, answered)), None);
@@ -83,6 +86,7 @@ mod tests {
         a.asked(at(1), true);
         // The question itself changes the mark, twice.
         assert!(!a.due(Some(2), at(2)) && !a.due(Some(3), at(4)));
+        assert!(a.knows(&Some(3)) && !a.knows(&Some(4)) && !a.knows(&None));
         assert!((6..4000).all(|s| !a.due(Some(3), at(s))), "nothing has happened since");
         assert!(a.due(Some(4), at(4000)));
         a.asked(at(4000), true);

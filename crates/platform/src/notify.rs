@@ -133,7 +133,8 @@ pub fn start(post: Post<Event>) -> Sender<Cmd> {
     crate::util::thread("notifications", move || {
         let Ok(l) = UserNotificationListener::Current() else { return post(Event::Denied) };
         let allowed = |s: Result<UserNotificationListenerAccessStatus>| s.is_ok_and(|s| s == UserNotificationListenerAccessStatus::Allowed);
-        if !allowed(l.GetAccessStatus()) && !allowed(l.RequestAccessAsync().and_then(|a| a.join())) {
+        let mut denied = !allowed(l.GetAccessStatus()) && !allowed(l.RequestAccessAsync().and_then(|a| a.join()));
+        if denied {
             post(Event::Denied);
         }
         let mut last: Vec<Note> = vec![];
@@ -165,7 +166,12 @@ pub fn start(post: Post<Event>) -> Sender<Cmd> {
             if !looks.due(stamp()) {
                 continue;
             }
-            if !allowed(l.GetAccessStatus()) {
+            let access = l.GetAccessStatus();
+            if !allowed(access.clone()) {
+                // It can be taken back at any time. No answer is not a no.
+                if access.is_ok() && !std::mem::replace(&mut denied, true) {
+                    post(Event::Denied);
+                }
                 looks.again();
                 continue;
             }
@@ -181,16 +187,22 @@ pub fn start(post: Post<Event>) -> Sender<Cmd> {
                     continue;
                 }
                 None => {
-                    looks.again();
-                    if asks.due(stamp(), Instant::now()) {
+                    let mark = stamp();
+                    if asks.due(mark, Instant::now()) {
                         let list = l.GetNotificationsAsync(NotificationKinds::Toast).and_then(|a| a.join());
                         asks.asked(Instant::now(), list.is_ok());
+                        // To see how it was left.
+                        looks.again();
                         let Ok(list) = list else { continue };
                         ((&list).into_iter().filter_map(|n| n.Id().ok()).collect(), list.into_iter().filter_map(|n| ask(&n).ok()).collect())
                     } else if seen.is_some() {
+                        if !asks.knows(&mark) {
+                            looks.again();
+                        }
                         // Still the same, except for what the user got rid of.
                         (last.iter().map(|n| n.id).chain(gone.iter().copied()).collect(), last.clone())
                     } else {
+                        looks.again();
                         continue;
                     }
                 }
@@ -204,7 +216,8 @@ pub fn start(post: Post<Event>) -> Sender<Cmd> {
             // What was there before we started is not news.
             let new = seen.as_ref().map_or(vec![], |s| ids.difference(s).copied().collect());
             seen = Some(ids);
-            if now != last {
+            // Even if there is nothing, now that it may be read.
+            if std::mem::take(&mut denied) || now != last {
                 last = now.clone();
                 post(Event::All(now, new));
             }
