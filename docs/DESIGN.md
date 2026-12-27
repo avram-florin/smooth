@@ -221,11 +221,9 @@ titles and states, never for messages. `core/agents.rs` decides what they mean, 
 understand is the same as none.
 
 Windows gives other programs the words of a notification but not its picture. That is in the original text, which Windows keeps in
-`wpndatabase.db`; it is opened read-only, with the SQLite that comes with Windows, and only when its size or time, or that of its write-ahead log, has changed. What is new
-is shown from there at once. Asking Windows for the list takes several calls into another process for every notification in it, and seconds when there are many, so
-that happens on the side, and only when other notifications are written down than before (`core/looks.rs`). The file alone does not tell: making the list
-changes it too. If reading ever stops working, the icon of the app
-is shown instead.
+`wpndatabase.db`. Everything is read from there: it is opened read-only, with the SQLite that comes with Windows, and only when its size or time, or that
+of its write-ahead log, has changed (`core/looks.rs`). Asking Windows for the list has it write all of it anew, hundreds of megabytes a minute with 30 notifications
+and a program that looks for changes. So that is only done when reading stops working, once a minute at most, and then the icon of the app is shown instead of the picture.
 
 The same text can say where a click leads. An address that anybody can open is opened; what only the sender understands is not guessed at, and the app
 comes forward instead. A message never puts a window away, as a click on the icon does.
