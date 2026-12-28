@@ -66,14 +66,18 @@ fn stamp() -> Option<(Stamp, Option<Stamp>)> {
 /// whoever asked, as soon as there are three of them. It also leaves out the pictures. `None` when the list cannot be
 /// read or looks different than expected. `known` are those from the last time.
 fn read(known: &[Note]) -> Option<Vec<Note>> {
-    notes(&Db::open(&database()?)?, crate::util::now(), known)
+    notes(&Db::open(&database()?)?, crate::util::now(), crate::privacy::boot() as i64, known)
 }
-fn notes(db: &Db, now: i64, known: &[Note]) -> Option<Vec<Note>> {
-    // One that has run out stays there for a while.
-    const ALL: &CStr = c"SELECT n.Id, n.Payload, h.PrimaryId, n.ArrivalTime FROM Notification n JOIN NotificationHandler h ON h.RecordId = n.HandlerId WHERE n.Type = 'toast' AND (coalesce(n.ExpiryTime, 0) = 0 OR n.ExpiryTime > ?1)";
+fn notes(db: &Db, now: i64, booted: i64, known: &[Note]) -> Option<Vec<Note>> {
+    // One that has run out stays there for a while. Some are only good until Windows starts anew.
+    const ALL: &CStr = c"SELECT n.Id, n.Payload, h.PrimaryId, n.ArrivalTime, CASE WHEN n.ExpiresOnReboot IN (1, 'TRUE') THEN n.BootId END FROM Notification n JOIN NotificationHandler h ON h.RecordId = n.HandlerId WHERE n.Type = 'toast' AND (coalesce(n.ExpiryTime, 0) = 0 OR n.ExpiryTime > ?1)";
     let mut out = vec![];
     for row in db.rows(ALL, (now + EPOCH) * SECOND)? {
-        let [id, xml, sender, at] = <[String; 4]>::try_from(row).ok()?;
+        let [id, xml, sender, at, boot] = <[String; 5]>::try_from(row).ok()?;
+        // The clock may have been set a little since then.
+        if boot.parse::<i64>().is_ok_and(|b| b != 0 && b.saturating_add(300 * SECOND) < booted) {
+            continue;
+        }
         let mut lines = lines(&xml);
         let title = if lines.is_empty() { String::new() } else { lines.remove(0) };
         out.push(Note {
@@ -228,19 +232,20 @@ mod tests {
     #[test]
     fn only_current_toasts_are_read() {
         let db = Db::open(std::path::Path::new(":memory:")).unwrap();
-        assert!(notes(&db, 0, &[]).is_none(), "a list that looks different is not an empty one");
+        assert!(notes(&db, 0, 0, &[]).is_none(), "a list that looks different is not an empty one");
         for sql in [
             c"CREATE TEMP TABLE NotificationHandler (RecordId, PrimaryId)",
-            c"CREATE TEMP TABLE Notification (Id, HandlerId, Type, Payload, ExpiryTime, ArrivalTime)",
+            c"CREATE TEMP TABLE Notification (Id, HandlerId, Type, Payload, ExpiryTime, ArrivalTime, ExpiresOnReboot, BootId)",
             c"INSERT INTO NotificationHandler VALUES (1, 'Some.App')",
-            c"INSERT INTO Notification SELECT column1, 1, column2, '<toast><visual><binding><text>Hi</text><text>there</text></binding></visual></toast>', (column3 + 11644473600) * 10000000, (900 + 11644473600) * 10000000
-              FROM (VALUES (1, 'toast', 1001), (2, 'toast', 1000), (3, 'toast', -11644473600), (4, 'toast', NULL), (5, 'badge', 1001))",
+            c"INSERT INTO Notification SELECT column1, 1, column2, '<toast><visual><binding><text>Hi</text><text>there</text></binding></visual></toast>', (column3 + 11644473600) * 10000000, (900 + 11644473600) * 10000000, column4, column5 * 10000000
+              FROM (VALUES (1, 'toast', 1001, 0, 100), (2, 'toast', 1000, 0, 500), (3, 'toast', -11644473600, 1, 500), (4, 'toast', NULL, 'TRUE', 0), (5, 'badge', 1001, 0, 500),
+                            (6, 'toast', NULL, 1, 100), (7, 'toast', NULL, 'TRUE', 100), (8, 'toast', NULL, 1, 450))",
         ] {
             db.rows(sql, 0).unwrap();
         }
         let known = Note { id: 9, app: "Some app".into(), aumid: "Some.App".into(), title: String::new(), body: String::new(), at: 0, face: None, link: None };
-        let all = notes(&db, 1000, std::slice::from_ref(&known)).unwrap();
-        assert_eq!(all.iter().map(|n| n.id).collect::<Vec<_>>(), [1, 3, 4], "2 has run out, 5 is no toast");
+        let all = notes(&db, 1000, 500 * SECOND, std::slice::from_ref(&known)).unwrap();
+        assert_eq!(all.iter().map(|n| n.id).collect::<Vec<_>>(), [1, 3, 4, 8], "2 has run out, 5 is no toast, 6 and 7 are from before the restart");
         assert_eq!(all[0], Note { id: 1, title: "Hi".into(), body: "there".into(), at: 900, ..known });
     }
 
