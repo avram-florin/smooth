@@ -222,7 +222,8 @@ understand is the same as none.
 
 Windows gives other programs the words of a notification but not its picture. That is in the original text, which Windows keeps in
 `wpndatabase.db`. Everything is read from there: it is opened read-only, with the SQLite that comes with Windows, and only when its size or time, or that
-of its write-ahead log, has changed (`core/looks.rs`). Asking Windows for the list has it write all of it anew, 280 MB each time with 30 notifications,
+of its write-ahead log, has changed (`core/looks.rs`). Windows tells when something is written to that folder, so in between there is only one look a minute, for
+those that run out. Asking Windows for the list has it write all of it anew, 280 MB each time with 30 notifications,
 which a program that looks for changes takes for one. So that is only done when reading stops working, once a minute at most, and not again until something other than the
 question itself has changed the file. Then the icon of the app is shown instead of the picture.
 
