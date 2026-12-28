@@ -557,6 +557,17 @@ impl State {
         let app = self.apps.iter().find(|a| a.id == *id).or_else(|| self.apps.iter().filter(|a| under(&a.id)).max_by_key(|a| a.id.len()));
         app.or_else(|| self.apps.iter().find(|a| !name.is_empty() && a.name == *name)).map_or(id, |a| &a.id).clone()
     }
+    /// Is `filed` what Windows made of `balloon`, a message that came with a tray icon? Another app with the same words
+    /// is not meant; a sender that is no app has no name to borrow.
+    pub fn same_message(&self, balloon: &os::notify::Note, filed: &os::notify::Note) -> bool {
+        let from = self.sender(filed);
+        (&balloon.title, &balloon.body) == (&filed.title, &filed.body) && (balloon.at - filed.at).abs() <= 5 && (from == self.sender(balloon) || self.app(&from).is_none())
+    }
+    /// The app a program is part of, or else the program itself.
+    pub fn app_of(&self, exe: String) -> String {
+        let apps: Vec<(&str, &str)> = self.apps.iter().map(|a| (a.id.as_str(), a.target.as_str())).collect();
+        smooth_core::tasks::match_app("", &exe, &apps).map_or(exe, |i| self.apps[i].id.clone())
+    }
     pub fn app_name(&self, id: &str) -> String {
         if let Some(a) = self.app(id) {
             return a.name.clone();
@@ -664,6 +675,27 @@ impl State {
 #[cfg(test)]
 mod tests {
     use super::*;
+    fn with(apps: Vec<os::apps::App>) -> State {
+        let mut st = State::new(Config::default(), os::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, language: "en", accent: None });
+        st.apps = apps;
+        st
+    }
+    #[test]
+    fn a_program_is_not_taken_for_an_app_without_one() {
+        let app = |id: &str, target: &str| os::apps::App { id: id.into(), target: target.into(), ..Default::default() };
+        let st = with(vec![app("Store!App", ""), app("Maker.Game", r"C:\Game\GameLauncher.exe")]);
+        for (exe, id) in [("", ""), (r"C:\Game\Bin\Game.exe", "Maker.Game"), (r"C:\Other\o.exe", r"C:\Other\o.exe")] {
+            assert_eq!(st.app_of(exe.into()), id);
+        }
+    }
+    #[test]
+    fn a_message_is_known_again_by_its_words_and_its_sender() {
+        let st = with(["Mail", "Chat"].map(|id| os::apps::App { id: id.into(), name: id.into(), ..Default::default() }).into());
+        let note = |id, aumid: &str, body: &str, at| os::notify::Note { id, app: String::new(), aumid: aumid.into(), title: "Hi".into(), body: body.into(), at, face: None, link: None, tray: None };
+        let balloon = note(0, "Mail", "there", 100);
+        let filed = [note(1, "Mail", "there", 101), note(2, "Some.Program", "there", 100), note(3, "Chat", "there", 100), note(4, "Mail", "you", 100), note(5, "Mail", "there", 90)];
+        assert_eq!(filed.map(|n| st.same_message(&balloon, &n)), [true, true, false, false, false]);
+    }
     #[test]
     fn a_second_screen_shows_what_is_on_it() {
         let mut st = State::new(Config::default(), os::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, language: "en", accent: None });

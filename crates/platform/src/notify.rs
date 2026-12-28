@@ -25,6 +25,8 @@ pub struct Note {
     pub face: Option<Face>,
     /// Where a click leads, when the notification says so itself.
     pub link: Option<String>,
+    /// The tray icon it came with, whose program wants to know about a click.
+    pub tray: Option<crate::tray::Icon>,
 }
 #[derive(Clone, Debug, PartialEq)]
 pub enum Event {
@@ -78,6 +80,7 @@ fn read(ids: &[u32], known: &[Note]) -> Option<Vec<Note>> {
             at: at.parse::<i64>().unwrap_or(0) / 10_000_000 - 11_644_473_600,
             face: face(&xml),
             link: link(&xml),
+            tray: None,
         });
     }
     Some(out)
@@ -105,6 +108,7 @@ fn ask(n: &UserNotification) -> Result<Note> {
         at: n.CreationTime()?.UniversalTime / 10_000_000 - 11_644_473_600,
         face: None,
         link: None,
+        tray: None,
     })
 }
 

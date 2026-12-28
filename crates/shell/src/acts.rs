@@ -212,10 +212,21 @@ impl App {
                 }
             }
             Act::NoteOpen(id) => {
-                let note = self.st.notes.iter().find(|n| n.id == id).or(self.st.toast.as_ref().map(|t| &t.note)).cloned();
+                // The one on show first: it may know about a tray icon.
+                let shown = self.st.toast.as_ref().map(|t| &t.note).filter(|n| n.id == id);
+                let note = shown.or(self.st.notes.iter().find(|n| n.id == id)).cloned();
                 self.dismiss(id);
                 match note {
                     Some(notify::Note { link: Some(l), .. }) => self.act(Act::Url(l), at),
+                    Some(n) if n.tray.as_ref().is_some_and(tray::balloon_clicked) => {
+                        // Not every program listens. Then its window has to do.
+                        let front = wins::foreground();
+                        let there = n.tray.as_ref().is_some_and(|i| tray::owner_pid(i) == tray::window_pid(front));
+                        if !n.aumid.is_empty() && !there {
+                            self.unanswered = Some((self.st.sender(&n), front));
+                            self.later(Tick::Answer, 1000);
+                        }
+                    }
                     Some(n) if !n.aumid.is_empty() => self.show(&self.st.sender(&n)),
                     _ => {}
                 }
@@ -457,7 +468,7 @@ impl App {
         }
     }
     /// A click on something an app said: bring it forward. Unlike a click on its icon, this never puts it away.
-    fn show(&mut self, id: &str) {
+    pub fn show(&mut self, id: &str) {
         // On whatever screen it is.
         let all: Vec<isize> = self.st.wins.iter().filter(|w| self.st.owner.get(&w.hwnd).is_some_and(|o| o == id)).map(|w| w.hwnd).collect();
         let Some(w) = smooth_core::tasks::to_show(&all, self.st.active) else {
@@ -484,6 +495,12 @@ impl App {
         }
     }
     fn dismiss(&mut self, id: u32) {
+        // Windows may have filed the message of a tray icon under a number of its own.
+        let shown = self.st.toast.as_ref().map(|t| &t.note).filter(|n| n.id == 0 && id == 0);
+        if let Some(filed) = shown.and_then(|c| self.st.notes.iter().find(|n| self.st.same_message(c, n))).map(|n| n.id) {
+            self.to.notes(notify::Cmd::Remove(filed));
+            self.st.notes.retain(|n| n.id != filed);
+        }
         if id != 0 {
             self.to.notes(notify::Cmd::Remove(id));
             self.st.notes.retain(|n| n.id != id);
