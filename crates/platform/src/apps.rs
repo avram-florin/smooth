@@ -268,7 +268,7 @@ pub fn uninstall(r: &Remove) -> std::result::Result<bool, String> {
         return Ok(true);
     }
     // Asked through Explorer, there is no error that would say more.
-    if crate::wins::elevated(std::process::id()) {
+    if crate::wins::raised() {
         return Err(String::new());
     }
     let e = Error::from_thread();
@@ -492,7 +492,7 @@ fn invoke(path: &str, part: &str) -> Result<()> {
 pub fn draw_on(path: &str) -> bool {
     // The Snipping Tool would get the rights of an administrator from us, and the desktop cannot hand it a file. It can
     // with Paint; not every Windows has something else that edits pictures.
-    if crate::wins::elevated(std::process::id()) {
+    if crate::wins::raised() {
         return open_files("Microsoft.Paint_8wekyb3d8bbwe!App", "", &[path.into()]);
     }
     unsafe {
@@ -573,7 +573,7 @@ pub fn launch(id: &str, admin: bool) -> bool {
         return crate::util::open(id);
     }
     // Not every Windows lists it, and the desktop, which opens it then, does not say so.
-    if id == EXPLORER && !admin && crate::wins::elevated(std::process::id()) {
+    if id == EXPLORER && !admin && crate::wins::raised() {
         return crate::util::open(&crate::util::explorer());
     }
     let direct = id.contains(":\\");
@@ -601,7 +601,7 @@ pub fn open_files(id: &str, exe: &str, files: &[String]) -> bool {
     }
     if id.contains('!') {
         // Asked for by us, even an app from the Store gets our rights. The desktop can only pass the files as arguments.
-        if crate::wins::elevated(std::process::id()) {
+        if crate::wins::raised() {
             return crate::util::run(&format!("shell:AppsFolder\\{id}"), &args(""), false);
         }
         // It says yes to the usual way, but may open without the picture.

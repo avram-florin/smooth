@@ -437,7 +437,7 @@ pub fn run(target: &str, args: &str, admin: bool) -> bool {
 }
 /// Whom to ask while we have the rights of an administrator and what we open should not.
 fn lower() -> Option<Result<IShellDispatch2>> {
-    crate::wins::elevated(std::process::id()).then(desktop)
+    crate::wins::raised().then(desktop)
 }
 /// With nobody to ask, nothing is opened rather than with our rights. `None`: only Explorer, which would be the one to
 /// ask, is still for us to start.
@@ -795,17 +795,24 @@ mod tests {
         let _ = unsafe { super::CoInitializeEx(None, super::COINIT_MULTITHREADED) };
         let dir = std::env::temp_dir().join(format!("smooth desktop {}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
-        super::ask(&super::desktop().unwrap(), &super::system("cmd.exe"), "/c echo two words> began.txt& ren began.txt done.txt", &dir.to_string_lossy()).unwrap();
-        let done = dir.join("done.txt");
-        for _ in 0..100 {
-            if done.exists() {
-                break;
+        let script = dir.join("a script.cmd");
+        std::fs::write(&script, "@cd /d \"%~dp0\"\r\n@echo alone> began.txt\r\n@ren began.txt done.txt\r\n").unwrap();
+        let words = (super::system("cmd.exe"), "/c echo two words> began.txt& ren began.txt done.txt", dir.to_string_lossy().into_owned());
+        let said = [words, (script.to_string_lossy().into_owned(), "", String::new())].map(|(target, args, folder)| {
+            super::ask(&super::desktop().unwrap(), &target, args, &folder).unwrap();
+            let done = dir.join("done.txt");
+            for _ in 0..100 {
+                if done.exists() {
+                    break;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(50));
             }
-            std::thread::sleep(std::time::Duration::from_millis(50));
-        }
-        let said = std::fs::read_to_string(&done);
-        std::fs::remove_dir_all(&dir).unwrap();
-        assert_eq!(said.unwrap().trim(), "two words");
+            let said = std::fs::read_to_string(&done).unwrap_or_default();
+            let _ = std::fs::remove_file(&done);
+            said.trim().to_string()
+        });
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(said, ["two words", "alone"]);
     }
     #[test]
     fn a_file_that_is_too_long_is_not_read() {

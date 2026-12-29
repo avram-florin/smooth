@@ -45,7 +45,7 @@ pub fn launch(tools: &Tools, target: &str) -> bool {
 /// Say that something was not opened. Without the rights of an administrator it may only be that somebody has said no
 /// when Windows asked.
 pub fn tell(link: &jobs::Link, opened: bool, name: &str) {
-    if !opened && wins::elevated(std::process::id()) {
+    if !opened && wins::raised() {
         link.send(jobs::Msg::NotOpened(name.into()));
     }
 }
