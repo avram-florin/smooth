@@ -3,7 +3,7 @@
 use crate::state::{Act, Field, State, What};
 use crate::ui::{draw_sprite, Ctx, Drawn, Out, Spot, Sprite, Ui};
 use crate::views;
-use smooth_compose::glass::{fade, go, scale, zoom};
+use smooth_compose::glass::{fade, go, put, scale, zoom};
 use smooth_compose::parts::{glide, push, soft_edges, Caret, Frame, Lens, Marquee, Verse, Wave};
 use smooth_compose::play;
 use smooth_compose::reading::reads_rtl;
@@ -790,10 +790,13 @@ impl Page {
                         l.visual.SetSize(Vector2 { X: r.w, Y: r.h })?;
                         holder.SetSize(Vector2 { X: r.w, Y: r.h })?;
                     }
-                    if fresh {
-                        // It stands on the edge of the screen; the mark turns around its middle.
+                    if fresh || changed {
+                        // It stands on the edge of the screen; the mark turns around its middle. One can take the place of the other.
                         let ground = if s.draw.turns() { (0.5, 0.5) } else { edge.anchor() };
                         l.visual.SetCenterPoint(Vector3 { X: r.w * ground.0, Y: r.h * ground.1, Z: 0.0 })?;
+                        // A picture that came while Start is open does not lie on its side.
+                        let angle = if s.draw.turns() && self.turned { 90.0 } else { 0.0 };
+                        put(&l.visual, h!("RotationAngleInDegrees"), angle)?;
                     }
                     if fresh && s.magnify {
                         let ground = edge.anchor();
@@ -1331,6 +1334,26 @@ mod tests {
         assert!(!hover_neighbors(a, c));
         assert!(!hover_neighbors(a, b.offset(0.0, 2.0)));
         assert!(!hover_neighbors(a, rect(b.x, b.y, a.w + 2.0, b.h)));
+    }
+    #[test]
+    fn the_mark_of_start_turns_around_its_middle_after_a_picture_too() {
+        let easel = crate::ui::tests::Easel::new();
+        let (st, lens) = (crate::ui::tests::state(), Lens::new(&easel.gfx).unwrap());
+        let motion = Motion { style: Default::default(), speed: Default::default(), reduced: true };
+        let cx = Cx { gfx: &easel.gfx, st: &st, motion, ctx: crate::ui::tests::screen(1080.0), scale: 1.0, lens: &lens };
+        let glass = Glass::new(&easel.gfx, (1920.0, 1080.0)).unwrap();
+        let mut page = Page::new(&cx, &glass).unwrap();
+        let mut middle = |draw| {
+            page.out.sprites = vec![Sprite { key: "start:".into(), r: rect(10.0, 10.0, 24.0, 24.0), draw, badge: None, magnify: true }];
+            page.sprites(&cx).unwrap();
+            let c = page.sprites["start:"].pic.as_ref().unwrap().1.visual.CenterPoint().unwrap();
+            (c.X, c.Y)
+        };
+        // A picture stands on the edge of the screen.
+        let picture = || Drawn::Letter("a".into());
+        assert_eq!(middle(picture()), (12.0, 24.0));
+        assert_eq!(middle(Drawn::Mark), (12.0, 12.0));
+        assert_eq!(middle(picture()), (12.0, 24.0));
     }
     #[test]
     fn strips_meet_without_sharing_a_pixel() {
