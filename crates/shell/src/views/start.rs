@@ -16,7 +16,7 @@ pub const FOLDER_RADIUS: f32 = 11.5;
 const HEADER: f32 = 30.0;
 const FOLDER_COLS: usize = 4;
 /// How many results are seen before one has to scroll.
-const ROWS: usize = 7;
+pub const ROWS: usize = 7;
 const ROW: f32 = 50.0;
 /// The card next to the results: its picture, names and button, and a line for everything else that can be done.
 const CARD: f32 = 198.0;

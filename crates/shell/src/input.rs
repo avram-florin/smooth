@@ -1478,10 +1478,9 @@ impl App {
             VK_LEFT | VK_RIGHT if searching && !menu && !ctrl && !shift && self.search_side(k) => return,
             // The letters stand in rows, other menus are read down.
             VK_UP | VK_DOWN if menu && !letters => return self.step(if k == VK_UP { -1 } else { 1 }),
-            VK_UP | VK_DOWN if searching && self.focus.is_none() => {
-                let n = self.st.results.len();
-                if n > 0 {
-                    self.st.selected = (self.st.selected + if k == VK_UP { n - 1 } else { 1 }) % n;
+            _ if searching && self.focus.is_none() && !menu && goes(k, ctrl && !shift) => {
+                if let Some(to) = along(k, self.st.selected, self.st.results.len()) {
+                    self.st.selected = to;
                     self.reveal = true;
                     self.dirty |= topic::SEARCH;
                 }
@@ -1599,11 +1598,14 @@ impl App {
     fn step(&mut self, by: isize) {
         let Some((n, slot)) = self.front() else { return };
         let Some(s) = self.screens[n].surface(slot) else { return };
-        let all = s.page.order();
+        let on = self.focus.filter(|f| f.1 == slot).map(|f| f.2);
+        let mut all = s.page.order();
+        // The results are one stop, the chosen one: there may be hundreds before the buttons next to them.
+        all.retain(|p| on == Some(*p) || s.page.spot(*p).is_none_or(|spot| !passed_by(&spot.act, spot.role, self.st.selected)));
         if all.is_empty() {
             return;
         }
-        let now = self.focus.filter(|f| f.1 == slot).and_then(|f| all.iter().position(|p| *p == f.2));
+        let now = on.and_then(|on| all.iter().position(|p| *p == on));
         let next = match now {
             Some(i) => (i as isize + by).rem_euclid(all.len() as isize) as usize,
             None if by < 0 => all.len() - 1,
@@ -1619,7 +1621,11 @@ impl App {
     fn go(&mut self, dx: f32, dy: f32) {
         let Some((n, slot)) = self.front() else { return };
         let Some(s) = self.screens[n].surface(slot) else { return };
-        let all: Vec<(Place, Rect)> = s.page.order().into_iter().filter_map(|p| Some((p, s.page.place(p)?))).collect();
+        // The results are beside the card next to them, not below its buttons.
+        let result = |p| s.page.spot(p).is_some_and(|spot| passed_by(&spot.act, spot.role, usize::MAX));
+        let inside = self.focus.is_some_and(|f| f.1 == slot && result(f.2));
+        let seen = |p, r| inside || !result(p) || dy == 0.0 && s.page.in_view(p, r);
+        let all: Vec<(Place, Rect)> = s.page.order().into_iter().filter_map(|p| Some((p, s.page.place(p)?))).filter(|(p, r)| seen(*p, *r)).collect();
         let here = match self.focus.filter(|f| f.1 == slot).and_then(|f| s.page.place(f.2)) {
             Some(r) => r,
             None => match self.st.field.and_then(|f| s.page.edit(f)) {
@@ -2362,13 +2368,35 @@ fn opens_result(act: &Act, role: Role, selected: usize) -> bool {
     role == Role::Button && matches!(act, Act::Result(i) if *i == selected)
 }
 
+/// A result in the list that is not the chosen one.
+fn passed_by(act: &Act, role: Role, selected: usize) -> bool {
+    matches!((act, role), (Act::Result(i), Role::Radio(_)) if *i != selected)
+}
+/// Whether a key goes through the results instead of the text above them.
+fn goes(k: VIRTUAL_KEY, ctrl: bool) -> bool {
+    matches!(k, VK_UP | VK_DOWN | VK_PRIOR | VK_NEXT) || ctrl && matches!(k, VK_HOME | VK_END)
+}
+/// Where it leads from result `at` of `n`. Only single steps go round.
+fn along(k: VIRTUAL_KEY, at: usize, n: usize) -> Option<usize> {
+    const PAGE: usize = crate::views::start::ROWS - 1;
+    let last = n.checked_sub(1)?;
+    Some(match k {
+        VK_UP => at.checked_sub(1).unwrap_or(last),
+        VK_DOWN => (at + 1) % n,
+        VK_PRIOR => at.saturating_sub(PAGE),
+        VK_NEXT => (at + PAGE).min(last),
+        VK_HOME => 0,
+        _ => last,
+    })
+}
+
 /// A click beside the switcher only closes it, on the bar too.
 fn beside(open: Option<&What>, hit: Option<(Slot, Option<Place>)>) -> bool {
     open == Some(&What::Switcher) && !matches!(hit, Some((Slot::Sheet, _)))
 }
 
 /// The window a button is about.
-fn window_of(act: &Act) -> Option<isize> {
+pub fn window_of(act: &Act) -> Option<isize> {
     match act {
         Act::Window(h) | Act::CloseWindow(h) => Some(*h),
         _ => None,
@@ -2439,6 +2467,18 @@ mod tests {
         assert!(!opens_result(&Act::Result(1), Role::Radio(true), 1));
         assert!(!opens_result(&Act::Result(0), Role::Button, 1));
         assert!(opens_result(&Act::Result(1), Role::Button, 1));
+    }
+
+    #[test]
+    fn keys_go_through_all_results_and_tab_stops_once() {
+        let go = |k, at| along(k, at, 20).unwrap();
+        assert_eq!((go(VK_DOWN, 6), go(VK_DOWN, 19), go(VK_UP, 0)), (7, 0, 19));
+        assert_eq!((go(VK_NEXT, 0), go(VK_NEXT, 17), go(VK_PRIOR, 7), go(VK_PRIOR, 3)), (6, 19, 1, 0));
+        assert_eq!((go(VK_HOME, 9), go(VK_END, 9), along(VK_DOWN, 0, 0)), (0, 19, None));
+        assert!(goes(VK_END, true) && !goes(VK_END, false), "without Ctrl it is for the text");
+        let stops: Vec<_> = (0..20).filter(|i| !passed_by(&Act::Result(*i), Role::Radio(*i == 3), 3)).collect();
+        assert_eq!(stops, [3]);
+        assert!(!passed_by(&Act::Result(3), Role::Button, 3));
     }
 
     #[test]

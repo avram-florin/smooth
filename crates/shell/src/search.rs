@@ -260,11 +260,17 @@ pub fn refresh(st: &State, query: &str, previous: &[Hit]) -> Vec<Hit> {
     }
     v
 }
+/// Where result `at` of the old ones is among the new ones. Two windows may have the same title.
+pub fn again(old: &[Hit], new: &[Hit], at: usize) -> Option<usize> {
+    let same = |h: &Hit| (h.icon.clone(), h.title.clone(), h.sub.clone(), crate::input::window_of(&h.act));
+    let was = same(old.get(at)?);
+    new.iter().position(|h| same(h) == was)
+}
 /// Show these results from now on. What somebody went to in the list stays chosen, wherever it is now; the first
-/// place belongs to the best one. Returns whether the choice has moved.
-pub fn exchange(st: &mut State, v: Vec<Hit>) -> bool {
+/// place belongs to the best one, unless it is `held` by the keyboard. Returns whether the choice has moved.
+pub fn exchange(st: &mut State, v: Vec<Hit>, held: bool) -> bool {
     let was = st.selected;
-    let on = st.results.get(was).filter(|_| was > 0).and_then(|h| v.iter().position(|n| (&n.icon, &n.title, &n.sub) == (&h.icon, &h.title, &h.sub)));
+    let on = (held || was > 0).then(|| again(&st.results, &v, was)).flatten();
     st.selected = on.unwrap_or(was.min(v.len().saturating_sub(1)));
     st.results = v;
     st.selected != was
@@ -305,13 +311,18 @@ mod tests {
             v
         };
         let v = with_file(&st);
-        assert!(!exchange(&mut st, v) && st.selected == 0, "the best one stays the best one");
+        assert!(!exchange(&mut st, v, false) && st.selected == 0, "the best one stays the best one");
         st.results = results(&st, "not");
         st.selected = st.results.len() - 1;
         let v = with_file(&st);
-        assert!(exchange(&mut st, v));
+        assert!(exchange(&mut st, v, false));
         assert_eq!(st.results[st.selected].kind, "Web");
         assert_eq!(st.selected, st.results.len() - 1, "the file came before it");
+        let twin = |h| hit("Untitled", "Notepad", IconRef::App("notepad".into()), "Open window", Act::Window(h), 80);
+        assert_eq!(again(&[twin(1), twin(2)], &[twin(3), twin(1), twin(2)], 1), Some(2), "windows with the same title");
+        (st.results, st.selected) = (vec![twin(1)], 0);
+        assert!(exchange(&mut st, vec![twin(2), twin(1)], true) && st.selected == 1, "the keyboard is on it");
+        assert!(exchange(&mut st, vec![], true) && st.selected == 0);
     }
     #[test]
     fn an_app_hidden_from_the_bar_can_be_pinned_there_again() {

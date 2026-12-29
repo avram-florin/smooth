@@ -1838,7 +1838,7 @@ impl App {
                     all.retain(|h| !matches!(h.icon, IconRef::File(_)));
                     all.extend(v.iter().map(crate::search::file_hit));
                     crate::search::sort(&mut all);
-                    self.reveal |= crate::search::exchange(st, all);
+                    self.show_results(all);
                     self.dirty |= topic::SEARCH;
                 }
             }
@@ -2325,7 +2325,22 @@ impl App {
             return;
         }
         let v = crate::search::refresh(&self.st, &q, &self.st.results);
-        self.reveal |= crate::search::exchange(&mut self.st, v);
+        self.show_results(v);
+    }
+    /// Other results for the same words. The keyboard stays on what it was on.
+    fn show_results(&mut self, v: Vec<Hit>) {
+        let on = self.focus.filter(|f| f.1 != Slot::Menu && self.panel() == Some(&What::Start));
+        let to = on.and_then(|(w, slot, p)| {
+            let row = if let Place::Body(i) = p { i } else { self.st.selected };
+            let now = crate::search::again(&self.st.results, &v, row)?;
+            Some((w, slot, if let Place::Body(_) = p { Place::Body(now) } else { p }))
+        });
+        self.reveal |= crate::search::exchange(&mut self.st, v, on.is_some());
+        if to.is_some() {
+            self.focus = to;
+        } else if on.is_some() {
+            self.show_focus(None);
+        }
     }
 
     /// Exchange pins that cannot be started for the apps they stand for.
