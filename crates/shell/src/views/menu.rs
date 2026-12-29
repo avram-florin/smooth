@@ -3,7 +3,8 @@ use crate::search;
 use crate::state::*;
 use crate::ui::*;
 use smooth_compose::painter::Shared;
-use smooth_core::config::{AtRest, Bar, Calendar, Config, DateShows, Detail, Engine};
+use smooth_core::categories::Category;
+use smooth_core::config::{AppsAs, AtRest, Bar, Calendar, Config, DateShows, Detail, Engine};
 use smooth_core::i18n::tr;
 use smooth_core::jumps;
 use smooth_core::removal::{self, Remove};
@@ -128,6 +129,9 @@ fn items(st: &State, ctx: Ctx, m: &Menu) -> Vec<Option<Item>> {
                 let act = Act::Set(std::rc::Rc::new(move |c: &mut Config| if hidden { c.search.hidden.retain(|x| *x != k) } else { c.search.hidden.push(k.clone()) }));
                 v.push(if hidden { i(g::APPS, tr("Show again"), act) } else { i(g::HIDE, tr("Hide from Start"), act) });
             }
+            if super::start::category_of(st, id).is_some() {
+                v.push(i(g::APPS, tr("Move to category…"), Act::Open(What::Menu(Menu::Categories(id.clone())))));
+            }
             if !gone.is_empty() {
                 v.push(None);
                 v.extend(gone.into_iter().map(|(glyph, label, act)| bad(glyph, label, act)));
@@ -135,6 +139,13 @@ fn items(st: &State, ctx: Ctx, m: &Menu) -> Vec<Option<Item>> {
             v
         }
         Menu::Letters => vec![],
+        Menu::AppsAs => [AppsAs::Grid, AppsAs::List, AppsAs::Categories]
+            .map(|to| i(if st.cfg.search.apps_as == to { g::CHECK } else { NONE }, super::start::view_name(to), Act::Set(std::rc::Rc::new(move |c| c.search.apps_as = to))))
+            .into(),
+        Menu::Categories(id) => {
+            let now = super::start::category_of(st, id);
+            Category::ALL.map(|to| i(if now == Some(to) { g::CHECK } else { NONE }, super::start::category_name(to), Act::PutIn(id.clone(), to))).into()
+        }
         Menu::StartFolder(id) => {
             vec![i(g::FOLDER, tr("Open folder"), Act::StartTile(smooth_core::start::Tile::Folder(*id))), i(g::EDIT, tr("Rename"), Act::EditFolder(*id)), i(g::APPS, tr("Ungroup"), Act::Ungroup(*id))]
         }

@@ -2,6 +2,7 @@
 use crate::image::{self, Pixels};
 use crate::util::{reg_bytes, reg_keys, reg_text, reg_u32, take};
 use crate::Post;
+use smooth_core::categories::Category;
 use smooth_core::removal::{self, Entries, Entry, Remove};
 use smooth_core::tasks::{Shortcut, EXPLORER};
 use std::path::{Path, PathBuf};
@@ -34,6 +35,7 @@ pub struct App {
     /// The folder it is in, in the Start menu of Windows. Only found out when asked for.
     pub folder: String,
     pub remove: Remove,
+    pub category: Category,
 }
 
 fn prop(i: &IShellItem2, k: &PROPERTYKEY) -> String {
@@ -193,7 +195,17 @@ pub fn installed() -> Vec<App> {
             _ => Remove::No,
         };
     }
-    with_explorer(v)
+    let mut v = with_explorer(v);
+    let games: std::collections::HashSet<String> = crate::wins::games().collect();
+    for a in &mut v {
+        a.category = if a.id.starts_with(STEAM) || games.contains(&a.target.to_lowercase()) { Category::Games } else { Category::of(category(&a.id)) };
+    }
+    v
+}
+/// Where the Start of Windows puts an app; it looks each one up in a list that comes with Windows.
+fn category(id: &str) -> u32 {
+    let kind = if id.contains('!') { 'P' } else { 'W' };
+    reg_u32(HKEY_CURRENT_USER, &format!(r"Software\Microsoft\Windows\CurrentVersion\Start\TileProperties\{kind}~{id}"), "Category").unwrap_or_default()
 }
 /// Windows can leave Explorer out of its list, and then a pin of it had neither a picture nor anything to start.
 /// A list with nothing in it could not be read, and stays empty, as pins are only held against one that could.
@@ -306,7 +318,7 @@ pub fn steam() -> Vec<App> {
                 let place = vdf(&t, "installdir").first().map(|d| l.join("steamapps/common").join(d).to_string_lossy().replace('/', "\\")).unwrap_or_default();
                 let remove = Remove::Steam(id.to_string());
                 let id = format!("{STEAM}{id}");
-                out.push(App { id, name: name.to_string(), place, remove, ..Default::default() });
+                out.push(App { id, name: name.to_string(), place, remove, category: Category::Games, ..Default::default() });
             }
         }
     }

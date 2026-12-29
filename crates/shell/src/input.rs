@@ -1468,6 +1468,10 @@ impl App {
                         self.forget_password();
                         self.dirty |= topic::VIEW;
                     }
+                    _ if self.panel() == Some(&What::Start) && crate::views::start::open(&self.st).is_some() => {
+                        self.st.category = None;
+                        self.dirty |= topic::VIEW;
+                    }
                     _ => self.close(true),
                 }
                 return;

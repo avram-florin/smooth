@@ -2,11 +2,13 @@
 use crate::state::*;
 use crate::ui::*;
 use smooth_core::applist::{self, Row};
+use smooth_core::categories::{self, Category};
 use smooth_core::color::{rgb, Color};
 use smooth_core::config::{AppsAs, StartAt, StartSize};
 use smooth_core::i18n::tr;
 use smooth_core::start::Tile;
 use smooth_core::{rect, Rect};
+use smooth_platform::apps::App;
 
 const PAD: f32 = 18.0;
 const TILE: f32 = 92.0;
@@ -26,6 +28,8 @@ const FILE: f32 = 48.0;
 /// All apps as a list: a letter, and an app or a folder.
 const LETTER: f32 = 30.0;
 const APP: f32 = 42.0;
+/// The card of a category with its name and the gap below.
+const BOX: f32 = 164.0;
 const AZ: &str = "A–Z";
 
 /// How many apps are next to each other, how many rows of pins there are before one has to scroll, and how many of all apps.
@@ -45,7 +49,7 @@ pub fn cols(st: &State, folder: bool) -> usize {
     }
 }
 /// The apps listed below the pins.
-fn listed(st: &State) -> Vec<&smooth_platform::apps::App> {
+fn listed(st: &State) -> Vec<&App> {
     let s = &st.cfg.search;
     st.apps.iter().filter(|a| s.all_apps && !s.hidden.contains(&a.id)).collect()
 }
@@ -59,6 +63,58 @@ fn row_height(r: &Row) -> f32 {
         LETTER
     } else {
         APP
+    }
+}
+/// The categories with their apps by name. One the user has put something in stays, however small.
+fn by_category(st: &State) -> Vec<(Category, Vec<&App>)> {
+    let (own, all) = (&st.cfg.search.categories, listed(st));
+    let chosen: Vec<_> = all.iter().filter_map(|a| own.get(&a.id).copied()).collect();
+    categories::sorted(all.into_iter().map(|a| (own.get(&a.id).copied().unwrap_or(a.category), a)), |c| chosen.contains(&c))
+}
+/// The same with those used most lately first.
+fn by_use(st: &State) -> Vec<(Category, Vec<&App>)> {
+    let used = st.screen.most_used(st.today());
+    let mut v = by_category(st);
+    for (_, apps) in &mut v {
+        apps.sort_by_key(|a| used.iter().position(|u| *u == a.id).unwrap_or(usize::MAX));
+    }
+    v
+}
+/// Where an app is, while there are categories.
+pub fn category_of(st: &State, id: &str) -> Option<Category> {
+    let v = if st.cfg.search.apps_as == AppsAs::Categories { by_category(st) } else { vec![] };
+    v.into_iter().find(|(_, apps)| apps.iter().any(|a| a.id == id)).map(|x| x.0)
+}
+/// The apps of a category by name.
+fn members(st: &State, c: Category) -> Vec<&App> {
+    by_category(st).into_iter().find(|x| x.0 == c).map(|x| x.1).unwrap_or_default()
+}
+/// The category that fills the list, as long as there is something in it.
+pub fn open(st: &State) -> Option<Category> {
+    st.category.filter(|c| st.cfg.search.apps_as == AppsAs::Categories && !members(st, *c).is_empty())
+}
+/// How many cards are next to each other.
+fn boxes(st: &State) -> usize {
+    cols(st, false) * 2 / 3
+}
+pub fn view_name(v: AppsAs) -> &'static str {
+    match v {
+        AppsAs::Grid => tr("Grid"),
+        AppsAs::List => tr("List"),
+        AppsAs::Categories => tr("Categories"),
+    }
+}
+pub fn category_name(c: Category) -> &'static str {
+    match c {
+        Category::Communication => tr("Communication"),
+        Category::Productivity => tr("Productivity"),
+        Category::Creativity => tr("Creativity"),
+        Category::Games => tr("Games"),
+        Category::Entertainment => tr("Entertainment"),
+        Category::Reading => tr("Information"),
+        Category::Development => tr("Development"),
+        Category::Tools => tr("Utilities"),
+        Category::Other => tr("Other"),
     }
 }
 /// The letters all apps begin with, and how far down each of them is.
@@ -76,6 +132,7 @@ pub fn letters(st: &State) -> Vec<(char, f32)> {
             }
             out
         }
+        AppsAs::Categories => vec![],
     }
 }
 fn searching(st: &State) -> bool {
@@ -97,10 +154,15 @@ fn files_height(st: &State) -> f32 {
     }
 }
 fn list_height(st: &State) -> f32 {
+    let tiles = |n: usize| HEADING + n.div_ceil(cols(st, false)) as f32 * TILE;
+    if let Some(c) = open(st) {
+        return tiles(members(st, c).len());
+    }
     let apps = match st.cfg.search.apps_as {
         _ if listed(st).is_empty() => 0.0,
-        AppsAs::Grid => HEADING + listed(st).len().div_ceil(cols(st, false)) as f32 * TILE,
+        AppsAs::Grid => tiles(listed(st).len()),
         AppsAs::List => HEADING + rows(st).iter().map(row_height).sum::<f32>(),
+        AppsAs::Categories => HEADING + by_category(st).len().div_ceil(boxes(st)) as f32 * BOX,
     };
     pins_height(st, usize::MAX) + files_height(st) + apps
 }
@@ -143,6 +205,8 @@ pub fn draw(ui: &mut Ui) {
     let mut foot = a.cut_bottom(40.0);
     a.cut_bottom(10.0);
     ui.out.body = Some((a, list_height(st)));
+    // Closing a category leads back to where the categories are.
+    ui.out.start = if open(st).is_none() { pins_height(st, usize::MAX) + files_height(st) } else { 0.0 };
 
     // From the right. The first one behind a menu, so that no single click turns the computer off.
     let mut buttons =
@@ -348,9 +412,59 @@ fn grid(ui: &mut Ui, a: &mut Rect, folder: Option<u32>) {
     }
 }
 
+fn app_spot<'u>(ui: &'u mut Ui, r: Rect, app: &App, glow: f32) -> &'u mut Spot {
+    let s = ui.spot(r, &app.name, glow, Act::Launch(app.id.clone()));
+    s.alt = Act::Open(What::Menu(Menu::StartApp(app.id.clone())));
+    s
+}
+fn tiles(ui: &mut Ui, a: &mut Rect, apps: &[&App]) {
+    let cols = cols(ui.st, false);
+    for row in apps.chunks(cols) {
+        for (app, r) in row.iter().zip(a.cut_top(TILE).columns(cols, 0.0)) {
+            let q = r.inset(4.0, 3.0);
+            app_spot(ui, q, app, 16.0);
+            app_icon(ui, tile_icon(q), &app.id);
+            tile_name(ui, r, &app.name);
+        }
+    }
+}
+fn quarters(mut r: Rect, gap: f32) -> impl Iterator<Item = Rect> {
+    let top = r.cut_top((r.h - gap) / 2.0);
+    r.cut_top(gap);
+    [top, r].into_iter().flat_map(move |r| r.columns(2, gap))
+}
+/// Three apps of a category to start at once, and the way to the rest.
+fn category(ui: &mut Ui, mut r: Rect, c: Category, apps: &[&App]) {
+    r.cut_bottom(8.0);
+    let name = r.cut_bottom(28.0);
+    ui.card(r);
+    let all = Act::Category(Some(c));
+    let shown = if apps.len() > 4 { 3 } else { 4 };
+    for (i, cell) in quarters(r.inset(10.0, 6.0), 0.0).enumerate().take(apps.len()) {
+        let q = cell.center(52.0, 52.0);
+        if i < shown {
+            app_icon(ui, q.center(32.0, 32.0), &apps[i].id);
+            app_spot(ui, q, apps[i], 14.0).tip = Some(apps[i].name.clone());
+        } else {
+            for (app, r) in apps[shown..].iter().zip(quarters(q.center(35.0, 35.0), 3.0)) {
+                app_icon(ui, r, &app.id);
+            }
+            ui.spot(q, tr("Show everything"), 14.0, all.clone()).tip = Some(tr("Show everything").into());
+        }
+    }
+    ui.center(category_name(c), name.inset(4.0, 0.0), 12.5, 400, ui.c.text);
+    ui.spot(name.inset(4.0, 1.0), category_name(c), 10.0, all);
+}
+
 pub fn body(ui: &mut Ui) {
     let (st, c) = (ui.st, ui.c);
     let mut a = ui.p.area();
+    if let Some(k) = open(st) {
+        let mut head = a.cut_top(HEADING);
+        ui.icon_button(head.cut_left(34.0), g::BACK, tr("Back"), Act::Category(None)).tip = Some(tr("Back").into());
+        ui.text(category_name(k), head.inset(4.0, 0.0), 13.0, 600, c.text);
+        return tiles(ui, &mut a, &members(st, k));
+    }
     if st.cfg.search.pinned {
         ui.text(tr("Pinned"), a.cut_top(HEADER).inset(6.0, 0.0), 13.0, 600, c.dim);
         grid(ui, &mut a, None);
@@ -373,21 +487,31 @@ pub fn body(ui: &mut Ui) {
         return;
     }
     let mut top = a.cut_top(HEADING).inset(6.0, 0.0);
-    let w = ui.p.measure(AZ, 12.0, 600) + 20.0;
-    let az = top.cut_right(w).center(w, 24.0);
-    ui.spot(az, tr("Go to a letter"), 9.0, Act::Open(What::Menu(Menu::Letters))).tip = Some(tr("Go to a letter").into());
-    ui.center(AZ, az, 12.0, 600, c.dim);
-    ui.text(tr("All apps"), top, 13.0, 600, c.dim);
-    if st.cfg.search.apps_as == AppsAs::List {
-        return list(ui, a);
+    // At the very edge, so that it stays where it is whatever is chosen.
+    let view = view_name(st.cfg.search.apps_as);
+    let w = ui.p.measure(view, 12.0, 600) + 38.0;
+    let mut r = top.cut_right(w).center(w, 24.0);
+    ui.spot(r, &format!("{}: {view}", tr("Arrange all apps")), 9.0, Act::Open(What::Menu(Menu::AppsAs))).tip = Some(tr("Arrange all apps").into());
+    r.cut_left(10.0);
+    ui.p.icon(g::DOWN, r.cut_right(24.0), 10.0, c.dim);
+    ui.text(view, r, 12.0, 600, c.dim);
+    if st.cfg.search.apps_as != AppsAs::Categories {
+        let w = ui.p.measure(AZ, 12.0, 600) + 20.0;
+        let az = top.cut_right(w).center(w, 24.0);
+        ui.spot(az, tr("Go to a letter"), 9.0, Act::Open(What::Menu(Menu::Letters))).tip = Some(tr("Go to a letter").into());
+        ui.center(AZ, az, 12.0, 600, c.dim);
     }
-    let cols = cols(st, false);
-    for row in listed(st).chunks(cols) {
-        for (app, r) in row.iter().zip(a.cut_top(TILE).columns(cols, 0.0)) {
-            let q = r.inset(4.0, 3.0);
-            ui.spot(q, &app.name, 16.0, Act::Launch(app.id.clone())).alt = Act::Open(What::Menu(Menu::StartApp(app.id.clone())));
-            app_icon(ui, tile_icon(q), &app.id);
-            tile_name(ui, r, &app.name);
+    ui.text(tr("All apps"), top, 13.0, 600, c.dim);
+    match st.cfg.search.apps_as {
+        AppsAs::Grid => tiles(ui, &mut a, &listed(st)),
+        AppsAs::List => list(ui, a),
+        AppsAs::Categories => {
+            let boxes = boxes(st);
+            for row in by_use(st).chunks(boxes) {
+                for ((k, apps), r) in row.iter().zip(a.cut_top(BOX).columns(boxes, 12.0)) {
+                    category(ui, r, *k, apps);
+                }
+            }
         }
     }
 }
@@ -540,6 +664,37 @@ mod tests {
         assert_eq!(list_height(&st), 0.0);
     }
 
+    #[test]
+    fn every_app_is_in_one_category() {
+        let mut st = state(Config::default());
+        let app = |name: &str, category| App { id: name.into(), name: name.into(), category, ..Default::default() };
+        st.apps = ["Ada", "Alpha", "Beta"].map(|n| app(n, Category::Games)).into_iter().chain(["Calc", "Chess", "Cook", "Dig"].map(|n| app(n, Category::Other))).collect();
+        let top = pins_height(&st, usize::MAX) + HEADING;
+        assert_eq!((list_height(&st), category_of(&st, "Ada")), (top + 2.0 * TILE, None));
+        st.cfg.search.apps_as = AppsAs::Categories;
+        assert_eq!(list_height(&st), top + BOX);
+        // The app used most lately comes first on the card, not in the open category.
+        st.screen.add(st.today(), "Beta", 60);
+        assert_eq!(by_use(&st)[0].1.iter().map(|a| a.name.as_str()).collect::<Vec<_>>(), ["Beta", "Ada", "Alpha"]);
+        let names = |st: &State| [Category::Games, Category::Tools, Category::Other].map(|c| members(st, c).iter().map(|a| a.name.clone()).collect::<Vec<_>>().join(" "));
+        assert_eq!(names(&st), ["Ada Alpha Beta", "", "Calc Chess Cook Dig"]);
+        // One app is enough for a category somebody has chosen.
+        st.cfg.search.categories.insert("Chess".into(), Category::Tools);
+        assert_eq!(names(&st), ["Ada Alpha Beta", "Chess", "Calc Cook Dig"]);
+        assert_eq!(category_of(&st, "Chess"), Some(Category::Tools));
+        st.category = Some(Category::Tools);
+        assert_eq!((open(&st), list_height(&st)), (Some(Category::Tools), HEADING + TILE));
+        // But not when that app is hidden or gone, and nothing stays open with nothing in it.
+        st.cfg.search.hidden = vec!["Chess".into()];
+        assert_eq!((names(&st)[1].as_str(), open(&st)), ("", None));
+        st.cfg.search.hidden.clear();
+        st.apps.retain(|a| a.name != "Chess");
+        st.apps[0].category = Category::Tools;
+        assert_eq!(names(&st), ["", "", "Ada Alpha Beta Calc Cook Dig"]);
+        // Nor when the apps are shown in another way.
+        (st.category, st.cfg.search.apps_as) = (Some(Category::Other), AppsAs::Grid);
+        assert_eq!(open(&st), None);
+    }
     #[test]
     fn folder_previews_centre_each_row_inside_the_tile() {
         let r = rect(31.5, 72.0, ICON_SIZE, ICON_SIZE);

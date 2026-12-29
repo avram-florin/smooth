@@ -3,6 +3,7 @@ use crate::ui::Badge;
 use smooth_compose::Bitmap;
 use smooth_core::agents::{Agent, Maker, Phase};
 use smooth_core::calendars::{self, Day};
+use smooth_core::categories::Category;
 use smooth_core::color::{Color, Contrast, Palette};
 use smooth_core::config::{Agents, Animations, AppsOn, AtRest, Border, Calendar, Config, Corner, DateShows, Hide, Island, Previews, Profile, Saving, Several, Tool, TrayDrop};
 use smooth_core::date::{countdown, minutes, Date};
@@ -81,6 +82,8 @@ pub enum Menu {
     StartFolder(u32),
     /// The letters all apps begin with.
     Letters,
+    /// The ways to arrange all apps.
+    AppsAs,
     /// Asks first: many uninstallers do not.
     Uninstall(String),
     File(String),
@@ -88,6 +91,8 @@ pub enum Menu {
     /// The tools of Windows, as under Win+X.
     System,
     Power,
+    /// The categories in Start an app can be put in.
+    Categories(String),
     /// The languages to choose from.
     Language,
     /// The calendars to choose from, for the months and as the second one.
@@ -268,6 +273,10 @@ pub enum Act {
     TakePins,
     /// Open or close a folder in the list of all apps.
     AppFolder(String),
+    /// One category of apps in Start, or back to everything.
+    Category(Option<Category>),
+    /// Put an app in a category.
+    PutIn(String, Category),
     /// Go to a letter in all apps.
     Letter(char),
     MoveOut(u32, String),
@@ -662,6 +671,8 @@ pub struct State {
     pub levels: [f32; os::audio::BANDS],
     pub sound: os::audio::Sound,
     pub mixer: bool,
+    /// The category that was opened in Start, see `views::start::open`.
+    pub category: Option<Category>,
     pub net: os::net::Net,
     pub battery: Option<os::power::Battery>,
     /// Not 0 while Windows saves energy, see `Ev::Saver`.
@@ -884,6 +895,7 @@ impl State {
             levels: Default::default(),
             sound: Default::default(),
             mixer: false,
+            category: None,
             net: Default::default(),
             battery: None,
             saver: 0,

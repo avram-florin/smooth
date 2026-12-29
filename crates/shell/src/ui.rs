@@ -234,6 +234,8 @@ pub struct Out {
     pub pin_cells: Vec<Rect>,
     /// Where the scrolled part goes and how tall it is.
     pub body: Option<(Rect, f32)>,
+    /// How far down it is when it takes the place of another list.
+    pub start: f32,
     /// The same for the list of the day.
     pub day: Option<(Rect, f32)>,
     /// Where the wheel turns the leaves of the calendar.

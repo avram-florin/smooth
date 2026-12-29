@@ -1,5 +1,6 @@
 //! Settings. One TOML file; anything missing or wrong falls back to its default.
 use crate::agents::Maker;
+use crate::categories::Category;
 use crate::color::Color;
 use crate::feeds::Town;
 use crate::stash::Stash;
@@ -163,8 +164,8 @@ impl Calendar {
 }
 choice!(Units { Celsius, Fahrenheit });
 choice!(
-    /// How Start shows all apps: as tiles, or as a list under letters.
-    AppsAs { Grid, List }
+    /// How Start shows all apps: as tiles, as a list under letters, or by category.
+    AppsAs { Grid, List, Categories }
 );
 choice!(
     /// Where Start opens: out of the pill, in the middle of the screen, or at its button.
@@ -993,6 +994,9 @@ pub struct SearchCfg {
     pub folders: bool,
     /// App ids that are not among them; the search still finds those.
     pub hidden: Vec<String>,
+    /// The categories the user has put apps in, by app id.
+    #[serde(deserialize_with = "known_categories")]
+    pub categories: BTreeMap<String, Category>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -1259,6 +1263,7 @@ impl Default for SearchCfg {
             apps_as: AppsAs::Grid,
             folders: false,
             hidden: vec![],
+            categories: BTreeMap::new(),
         }
     }
 }
@@ -1336,6 +1341,11 @@ impl Ai {
             Count::Used => used,
         }
     }
+}
+/// A category from a newer version costs only the app that is in it.
+fn known_categories<'de, D: Deserializer<'de>>(d: D) -> Result<BTreeMap<String, Category>, D::Error> {
+    let all = BTreeMap::<String, toml::Value>::deserialize(d)?;
+    Ok(all.into_iter().filter_map(|(app, category)| Some((app, category.try_into().ok()?))).collect())
 }
 impl Config {
     /// One bad value must not throw away the whole file, so each section is read on its own.
@@ -1626,6 +1636,7 @@ mod tests {
     fn round_trip() {
         let mut c = Config::default();
         c.bar.icons.insert("app".into(), "C:\\x.png".into());
+        c.search.categories.insert("Maker.Game!App".into(), Category::Games);
         c.weather.town = Some(Town { name: "Łódź".into(), region: "PL".into(), lat: 51.7, lon: 19.4 });
         c.bar.pins = Some(vec!["a".into()]);
         c.bar.always_show.push("chat".into());
@@ -1849,6 +1860,7 @@ mod tests {
         for must in [Island::Pill, Island::Apps, Island::Status] {
             assert_eq!(c.bar.order.iter().filter(|i| **i == must).count(), 1);
         }
+        assert_eq!(Config::parse("[search.categories]\nA = \"games\"\nB = \"finance\"\nC = 1\n").search.categories, [("A".to_string(), Category::Games)].into());
         assert_eq!(Config::parse("not toml ["), Config::default());
     }
     #[test]

@@ -530,21 +530,22 @@ impl Page {
     }
     /// Put a scrolled part where the chrome has left room for it. It stays where it was scrolled to,
     /// unless it shows something else now.
-    fn lay(&mut self, cx: &Cx, w: &What, was: Option<Body>, room: Option<(Rect, f32)>, day: Option<Date>, swap: bool) -> Result<Option<Body>> {
+    fn lay(&mut self, cx: &Cx, w: &What, was: Option<Body>, room: Option<(Rect, f32)>, day: Option<Date>, swap: Option<f32>) -> Result<Option<Body>> {
         let Some((area, total)) = room else {
             match was {
-                Some(b) if swap => self.retire(cx, b)?,
+                Some(b) if swap.is_some() => self.retire(cx, b)?,
                 Some(b) => self.drop_part(&b.clip),
                 None => {}
             }
             return Ok(None);
         };
         let mut b = match was {
-            Some(b) if !swap && b.area == area && b.total == total && b.day == day => b,
+            Some(b) if swap.is_none() && b.area == area && b.total == total && b.day == day => b,
             was => {
                 let mut b = Body::new(cx, &self.root, area, total, day)?;
-                if swap {
-                    b.scroll = 0.0;
+                if let Some(start) = swap {
+                    b.scroll = start.clamp(0.0, b.limit());
+                    glide(&b.scroller, 0.0, -(b.scroll * cx.scale).round(), None)?;
                     fade(&b.clip, Some(0.0), 1.0, cx.motion.content_in(), Duration::ZERO)?;
                     if let Some(old) = was {
                         self.retire(cx, old)?;
@@ -573,7 +574,7 @@ impl Page {
     }
 
     /// `at`: the glass' target in units of the interface. `swap`: another list under the same
-    /// chrome, so the list cross-fades and starts at its top, however alike the two lists are.
+    /// chrome, so the list cross-fades and starts where the view says, however alike the two lists are.
     fn paint(&mut self, cx: &Cx, glass: &Glass, w: &What, at: Rect, swap: bool) -> Result<()> {
         let k = cx.scale;
         let p = px(at, k);
@@ -605,8 +606,8 @@ impl Page {
         self.parts(cx, soft)?;
         self.sprites(cx)?;
         let (body, day) = (self.body.take(), self.day.take());
-        self.body = self.lay(cx, w, body, self.out.body, None, swap)?;
-        self.day = self.lay(cx, w, day, self.out.day, Some(cx.st.day), false)?;
+        self.body = self.lay(cx, w, body, self.out.body, None, swap.then_some(self.out.start))?;
+        self.day = self.lay(cx, w, day, self.out.day, Some(cx.st.day), None)?;
         if swap {
             // Places have new numbers: no frame may stay on the place it had.
             self.hover(cx, None)?;

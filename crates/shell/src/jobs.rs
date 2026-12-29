@@ -337,6 +337,7 @@ pub fn apps(link: &Link, folders: bool) {
             // Keep the Start shortcut and let the manifest supply the game folder.
             if let Some(i) = shortcut {
                 let a = &mut v[i];
+                a.category = g.category;
                 if a.id == g.id && a.place.is_empty() {
                     a.place = g.place;
                 }

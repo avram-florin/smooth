@@ -775,10 +775,14 @@ pub fn watch_xbox(post: Post<bool>) {
         changed(watch);
     }
 }
+/// The programs in the list of games Windows keeps, as full paths in small letters.
+pub fn games() -> impl Iterator<Item = String> {
+    const LIST: &str = r"System\GameConfigStore\Children";
+    reg_keys(HKEY_CURRENT_USER, LIST).into_iter().filter_map(|k| reg_text(HKEY_CURRENT_USER, &format!("{LIST}\\{k}"), "MatchedExeFullPath")).map(|p| p.to_lowercase()).filter(|p| !p.is_empty())
+}
 /// Windows keeps a list of the games it has seen, for its Game Bar and Game Mode. It knows those that come from no shop
 /// and those that fill the screen with an ordinary window. `exe` is a full path in small letters.
 pub fn listed_game(exe: &str) -> bool {
-    const LIST: &str = r"System\GameConfigStore\Children";
     /// A game started for the first time may join the list a moment later, so a no is asked about again.
     const AGAIN: Duration = Duration::from_secs(5);
     thread_local!(static LAST: RefCell<(String, bool, Option<Instant>)> = const { RefCell::new((String::new(), false, None)) });
@@ -787,7 +791,7 @@ pub fn listed_game(exe: &str) -> bool {
     }
     LAST.with_borrow_mut(|last| {
         if last.0 != exe || !last.1 && last.2.is_none_or(|t| t.elapsed() > AGAIN) {
-            let yes = reg_keys(HKEY_CURRENT_USER, LIST).iter().any(|k| reg_text(HKEY_CURRENT_USER, &format!("{LIST}\\{k}"), "MatchedExeFullPath").is_some_and(|p| p.to_lowercase() == exe));
+            let yes = games().any(|p| p == exe);
             *last = (exe.into(), yes, Some(Instant::now()));
         }
         last.1

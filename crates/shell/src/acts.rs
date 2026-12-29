@@ -219,6 +219,16 @@ impl App {
                 }
                 self.dirty |= topic::VIEW;
             }
+            Act::Category(c) => {
+                self.st.category = c;
+                self.dirty |= topic::VIEW;
+            }
+            Act::PutIn(id, to) => {
+                self.set(|c| {
+                    c.search.categories.insert(id, to);
+                });
+                self.dirty |= topic::VIEW;
+            }
             Act::Letter(l) => self.go_to_letter(at.monitor, l, false),
             Act::Ungroup(id) => self.arrange(|p| p.ungroup(id)),
             Act::Group(app, with) => self.arrange(|p| {

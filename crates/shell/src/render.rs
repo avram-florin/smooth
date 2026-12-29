@@ -8,6 +8,7 @@ use smooth_compose::painter::Shared;
 use smooth_compose::{Bitmap, Gfx, Painter};
 use smooth_core::agents::{Agent, Maker, Phase};
 use smooth_core::bluetooth::DeviceKind;
+use smooth_core::categories::Category;
 use smooth_core::color::{rgb, Color, Contrast};
 use smooth_core::config::{Agents, AppsAs, AtRest, Backing, Config, Edge, Engine, Island, Layout, Several, Showing, StartButton, StartSize};
 use smooth_core::date::{minutes, Date};
@@ -247,6 +248,16 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
             st.open_folders.insert("Accessories".into());
             What::Start
         }
+        "start-categories" | "start-category" => {
+            more_apps(st);
+            st.cfg.search.apps_as = AppsAs::Categories;
+            st.category = (name == "start-category").then_some(Category::Tools);
+            What::Start
+        }
+        "menu-categories" => {
+            st.cfg.search.apps_as = AppsAs::Categories;
+            What::Menu(Menu::Categories("Notes".into()))
+        }
         "start-folders" | "start-folder" | "start-rename" => {
             use smooth_core::start::Tile;
             let mut pins = st.start_pins();
@@ -469,6 +480,7 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
             What::Settings(Page::Search)
         }
         "menu-system" => What::Menu(Menu::System),
+        "menu-views" => What::Menu(Menu::AppsAs),
         "menu-letters" => What::Menu(Menu::Letters),
         "menu-start" => What::Menu(Menu::StartApp("Notes".into())),
         "menu-language" => What::Menu(Menu::Language),
@@ -616,6 +628,29 @@ fn many(st: &mut State) {
         Plan { balance: Money::new(12.4, "USD"), ..plan("OpenRouter", "OpenRouter", vec![]) },
     ];
     st.cfg.ai.accounts = st.accounts.iter().map(|p| (p.id.clone(), Showing::Bar)).collect();
+}
+/// Enough apps for categories.
+fn more_apps(st: &mut State) {
+    let store = |s: &str| format!("Microsoft.{s}_8wekyb3d8bbwe!App");
+    st.apps = [
+        (store("WindowsCalculator"), "Calculator", Category::Tools),
+        (store("WindowsCamera"), "Camera", Category::Creativity),
+        (store("WindowsAlarms"), "Clock", Category::Tools),
+        ("Microsoft.Windows.ControlPanel".into(), "Control Panel", Category::Other),
+        ("Microsoft.Windows.Explorer".into(), "Explorer", Category::Productivity),
+        ("MSEdge".into(), "Microsoft Edge", Category::Communication),
+        (store("WindowsStore"), "Microsoft Store", Category::Tools),
+        ("Notes".into(), "Notes", Category::Productivity),
+        (store("WindowsNotepad"), "Notepad", Category::Productivity),
+        (store("Paint"), "Paint", Category::Creativity),
+        (store("Windows.Photos"), "Photos", Category::Creativity),
+        (store("ScreenSketch"), "Snipping Tool", Category::Tools),
+        (store("WindowsSoundRecorder"), "Sound Recorder", Category::Tools),
+        (store("WindowsTerminal"), "Terminal", Category::Development),
+    ]
+    .into_iter()
+    .map(|(id, name, category)| os::apps::App { id, name: name.into(), category, ..Default::default() })
+    .collect();
 }
 /// Nothing is going on.
 fn quiet(st: &mut State) {
