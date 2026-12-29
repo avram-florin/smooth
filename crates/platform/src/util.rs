@@ -17,6 +17,7 @@ use windows::Win32::System::Registry::*;
 use windows::Win32::System::SystemInformation::{GetSystemDirectoryW, GetSystemWindowsDirectoryW};
 use windows::Win32::System::Threading::*;
 use windows::Win32::System::Time::*;
+use windows::Win32::System::Variant::VARIANT;
 use windows::Win32::UI::Accessibility::{HCF_HIGHCONTRASTON, HIGHCONTRASTW};
 use windows::Win32::UI::HiDpi::*;
 use windows::Win32::UI::Input::KeyboardAndMouse::*;
@@ -422,6 +423,10 @@ pub fn open(target: &str) -> bool {
 }
 pub fn run(target: &str, args: &str, admin: bool) -> bool {
     let dir = std::path::Path::new(target).parent().filter(|p| p.is_dir()).map(|p| p.to_string_lossy().into_owned()).unwrap_or_default();
+    // What we start gets our rights. Those of an administrator are only for what was asked to have them.
+    if let Some(shell) = (!admin).then(lower).flatten() {
+        return ask(&shell, target, args, &dir, "open").is_ok();
+    }
     unsafe {
         // Asked without a window of ours in front, Windows takes it for something in the background, and its question
         // waits minimized on the taskbar that is out of sight.
@@ -430,8 +435,34 @@ pub fn run(target: &str, args: &str, admin: bool) -> bool {
         r.0 as isize > 32
     }
 }
+/// Whom to ask while we have the rights of an administrator and what we open should not.
+fn lower() -> Option<IShellDispatch2> {
+    crate::wins::elevated(std::process::id()).then(desktop)?.ok()
+}
+/// The desktop, which opens things with its own rights. While Explorer is not running there is none.
+fn desktop() -> Result<IShellDispatch2> {
+    unsafe {
+        let windows: IShellWindows = CoCreateInstance(&ShellWindows, None, CLSCTX_LOCAL_SERVER)?;
+        let desktop = windows.FindWindowSW(&VARIANT::from(CSIDL_DESKTOP as i32), &VARIANT::default(), SWC_DESKTOP, &mut 0, SWFO_NEEDDISPATCH)?;
+        let browser: IShellBrowser = desktop.cast::<IServiceProvider>()?.QueryService(&SID_STopLevelBrowser)?;
+        let view: IDispatch = browser.QueryActiveShellView()?.GetItemObject(SVGIO_BACKGROUND)?;
+        view.cast::<IShellFolderViewDual>()?.Application()?.cast()
+    }
+}
+/// It does not say whether it worked. Whatever comes back, asking again ourselves could start it twice, and with our rights.
+fn ask(shell: &IShellDispatch2, target: &str, args: &str, dir: &str, verb: &str) -> Result<()> {
+    unsafe {
+        // Or the window would open behind the others.
+        let _ = AllowSetForegroundWindow(crate::wins::pid(GetShellWindow()));
+        let [args, dir, verb] = [args, dir, verb].map(|s| VARIANT::from(BSTR::from(s)));
+        shell.ShellExecute(&BSTR::from(target), &args, &dir, &verb, &VARIANT::from(SW_SHOWNORMAL.0))
+    }
+}
 /// Open a file with the program that changes such files.
 pub fn edit(path: &str) -> bool {
+    if let Some(shell) = lower() {
+        return ask(&shell, path, "", "", "edit").is_ok();
+    }
     unsafe { ShellExecuteW(None, w!("edit"), &HSTRING::from(path), None, None, SW_SHOWNORMAL).0 as isize > 32 }
 }
 /// The full path of a program that comes with Windows. By its name alone Windows would look next to our own file first,
@@ -739,6 +770,24 @@ mod tests {
     fn no_whole_drive_goes_to_the_recycle_bin() {
         assert!([r"C:\a.txt", r"D:\Old things\", r"\\server\share\a.txt"].iter().all(|f| super::can_go(f)));
         assert!(![r"D:\", "D:", r"\\server\share", r"\\server\share\", "a.txt", r"\a.txt", r"D:\a\..", ""].iter().any(|f| super::can_go(f)));
+    }
+    #[test]
+    #[ignore = "opens a window for a moment, and needs Explorer"]
+    fn the_desktop_starts_what_it_is_asked_to() {
+        let _ = unsafe { super::CoInitializeEx(None, super::COINIT_MULTITHREADED) };
+        let dir = std::env::temp_dir().join(format!("smooth desktop {}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        super::ask(&super::desktop().unwrap(), &super::system("cmd.exe"), "/c echo two words> began.txt& ren began.txt done.txt", &dir.to_string_lossy(), "open").unwrap();
+        let done = dir.join("done.txt");
+        for _ in 0..100 {
+            if done.exists() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+        let said = std::fs::read_to_string(&done);
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(said.unwrap().trim(), "two words");
     }
     #[test]
     fn a_file_that_is_too_long_is_not_read() {

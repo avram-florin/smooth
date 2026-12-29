@@ -563,6 +563,10 @@ pub fn launch(id: &str, admin: bool) -> bool {
     if id.starts_with("steam:") {
         return crate::util::open(id);
     }
+    // Not every Windows lists it, and the desktop, which opens it then, does not say so.
+    if id == EXPLORER && !admin && crate::wins::elevated(std::process::id()) {
+        return crate::util::open(&crate::util::explorer());
+    }
     let direct = id.contains(":\\");
     if admin && !direct {
         // Only a real program can be started as administrator.
