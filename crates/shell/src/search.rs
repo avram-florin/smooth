@@ -260,6 +260,15 @@ pub fn refresh(st: &State, query: &str, previous: &[Hit]) -> Vec<Hit> {
     }
     v
 }
+/// Show these results from now on. What somebody went to in the list stays chosen, wherever it is now; the first
+/// place belongs to the best one. Returns whether the choice has moved.
+pub fn exchange(st: &mut State, v: Vec<Hit>) -> bool {
+    let was = st.selected;
+    let on = st.results.get(was).filter(|_| was > 0).and_then(|h| v.iter().position(|n| (&n.icon, &n.title, &n.sub) == (&h.icon, &h.title, &h.sub)));
+    st.selected = on.unwrap_or(was.min(v.len().saturating_sub(1)));
+    st.results = v;
+    st.selected != was
+}
 
 #[cfg(test)]
 mod tests {
@@ -284,6 +293,25 @@ mod tests {
         assert_eq!(first("shut"), "Shut down");
         assert_eq!(first("how tall is the eiffel tower"), "how tall is the eiffel tower");
         assert!(results(&st, "  ").is_empty());
+    }
+    #[test]
+    fn files_that_come_later_do_not_change_what_is_chosen() {
+        let mut st = state();
+        st.results = results(&st, "not");
+        let with_file = |st: &State| {
+            let mut v = st.results.clone();
+            v.push(file_hit(&smooth_platform::files::Hit { name: "not.txt".into(), path: r"C:\not.txt".into(), folder: false }));
+            sort(&mut v);
+            v
+        };
+        let v = with_file(&st);
+        assert!(!exchange(&mut st, v) && st.selected == 0, "the best one stays the best one");
+        st.results = results(&st, "not");
+        st.selected = st.results.len() - 1;
+        let v = with_file(&st);
+        assert!(exchange(&mut st, v));
+        assert_eq!(st.results[st.selected].kind, "Web");
+        assert_eq!(st.selected, st.results.len() - 1, "the file came before it");
     }
     #[test]
     fn an_app_hidden_from_the_bar_can_be_pinned_there_again() {

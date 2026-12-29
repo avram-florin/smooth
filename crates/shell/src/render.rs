@@ -721,7 +721,11 @@ fn layers(gfx: &Rc<Gfx>, demo: impl Fn() -> State, mut icons: std::collections::
                     });
                     if let Some((a, h)) = out.body {
                         p.clip(a);
-                        p.inner(rect(a.x, a.y, a.w, h), |p| views::body(&mut Ui::new(p, &st, ctx), &what));
+                        p.inner(rect(a.x, a.y, a.w, h), |p| {
+                            let mut ui = Ui::new(p, &st, ctx);
+                            views::body(&mut ui, &what);
+                            out.ring = out.ring.or(ui.done().ring.map(|(r, q)| (r.offset(a.x, a.y), q)));
+                        });
                         p.unclip();
                     }
                     if let Some((a, h)) = out.day {
