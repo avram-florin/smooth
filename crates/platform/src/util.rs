@@ -443,7 +443,7 @@ fn lower() -> Option<Result<IShellDispatch2>> {
 /// ask, is still for us to start.
 fn through(shell: Result<IShellDispatch2>, target: &str, args: &str, dir: &str) -> Option<bool> {
     match shell {
-        Ok(shell) => Some(ask(&shell, target, args, dir, "open").is_ok()),
+        Ok(shell) => Some(ask(&shell, target, args, dir).is_ok()),
         Err(_) if args.is_empty() && target.eq_ignore_ascii_case(&explorer()) => None,
         Err(_) => Some(false),
     }
@@ -451,6 +451,10 @@ fn through(shell: Result<IShellDispatch2>, target: &str, args: &str, dir: &str) 
 /// The desktop, which opens things with its own rights. While Explorer is not running there is none.
 fn desktop() -> Result<IShellDispatch2> {
     unsafe {
+        // One that hangs would never answer.
+        if IsHungAppWindow(GetShellWindow()).as_bool() {
+            return Err(Error::empty());
+        }
         let windows: IShellWindows = CoCreateInstance(&ShellWindows, None, CLSCTX_LOCAL_SERVER)?;
         let desktop = windows.FindWindowSW(&VARIANT::from(CSIDL_DESKTOP as i32), &VARIANT::default(), SWC_DESKTOP, &mut 0, SWFO_NEEDDISPATCH)?;
         let browser: IShellBrowser = desktop.cast::<IServiceProvider>()?.QueryService(&SID_STopLevelBrowser)?;
@@ -459,19 +463,16 @@ fn desktop() -> Result<IShellDispatch2> {
     }
 }
 /// It does not say whether it worked. Whatever comes back, asking again ourselves could start it twice, and with our rights.
-fn ask(shell: &IShellDispatch2, target: &str, args: &str, dir: &str, verb: &str) -> Result<()> {
+fn ask(shell: &IShellDispatch2, target: &str, args: &str, dir: &str) -> Result<()> {
     unsafe {
         // Or the window would open behind the others.
         let _ = AllowSetForegroundWindow(crate::wins::pid(GetShellWindow()));
-        let [args, dir, verb] = [args, dir, verb].map(|s| VARIANT::from(BSTR::from(s)));
+        let [args, dir, verb] = [args, dir, "open"].map(|s| VARIANT::from(BSTR::from(s)));
         shell.ShellExecute(&BSTR::from(target), &args, &dir, &verb, &VARIANT::from(SW_SHOWNORMAL.0))
     }
 }
 /// Open a file with the program that changes such files.
 pub fn edit(path: &str) -> bool {
-    if let Some(shell) = lower() {
-        return shell.and_then(|shell| ask(&shell, path, "", "", "edit")).is_ok();
-    }
     unsafe { ShellExecuteW(None, w!("edit"), &HSTRING::from(path), None, None, SW_SHOWNORMAL).0 as isize > 32 }
 }
 /// The full path of a program that comes with Windows. By its name alone Windows would look next to our own file first,
@@ -794,7 +795,7 @@ mod tests {
         let _ = unsafe { super::CoInitializeEx(None, super::COINIT_MULTITHREADED) };
         let dir = std::env::temp_dir().join(format!("smooth desktop {}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
-        super::ask(&super::desktop().unwrap(), &super::system("cmd.exe"), "/c echo two words> began.txt& ren began.txt done.txt", &dir.to_string_lossy(), "open").unwrap();
+        super::ask(&super::desktop().unwrap(), &super::system("cmd.exe"), "/c echo two words> began.txt& ren began.txt done.txt", &dir.to_string_lossy()).unwrap();
         let done = dir.join("done.txt");
         for _ in 0..100 {
             if done.exists() {

@@ -490,6 +490,11 @@ fn invoke(path: &str, part: &str) -> Result<()> {
 }
 /// Open a picture where it can be drawn on: in the Snipping Tool, or in whatever edits pictures here.
 pub fn draw_on(path: &str) -> bool {
+    // The Snipping Tool would get the rights of an administrator from us, and the desktop cannot hand it a file. It can
+    // with Paint; not every Windows has something else that edits pictures.
+    if crate::wins::elevated(std::process::id()) {
+        return open_files("Microsoft.Paint_8wekyb3d8bbwe!App", "", &[path.into()]);
+    }
     unsafe {
         let snip = || -> Result<u32> {
             let m: IApplicationActivationManager = CoCreateInstance(&ApplicationActivationManager, None, CLSCTX_ALL)?;
@@ -595,6 +600,10 @@ pub fn open_files(id: &str, exe: &str, files: &[String]) -> bool {
         return crate::util::run(id, &args(""), false);
     }
     if id.contains('!') {
+        // Asked for by us, even an app from the Store gets our rights. The desktop can only pass the files as arguments.
+        if crate::wins::elevated(std::process::id()) {
+            return crate::util::run(&format!("shell:AppsFolder\\{id}"), &args(""), false);
+        }
         // It says yes to the usual way, but may open without the picture.
         if id.starts_with("Microsoft.ScreenSketch_") && files.iter().all(|f| open_with(f, "screensketch")) {
             return true;

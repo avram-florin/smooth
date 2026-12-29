@@ -57,7 +57,7 @@ pub fn named(what: &str) -> &str {
             let host = rest.strip_prefix("//").filter(|_| web).and_then(|r| r.split(['/', '?', '#', '\\']).next()).and_then(|h| h.rsplit('@').next());
             host.filter(|h| !h.is_empty()).unwrap_or(kind)
         }
-        _ => what.trim_end_matches('\\').rsplit('\\').next().unwrap_or(what),
+        _ => what.trim_end_matches(['\\', '/']).rsplit(['\\', '/']).next().unwrap_or(what),
     }
 }
 
@@ -1165,6 +1165,6 @@ mod tests {
         assert_eq!(named("ms-settings:display"), "ms-settings");
         assert_eq!(named(r"C:\Users\me\a.txt"), "a.txt");
         assert_eq!((named(r"D:\"), named(r"\\server\share\")), ("D:", "share"));
-        assert_eq!(named("notepad"), "notepad");
+        assert_eq!((named("C:/me/a.txt"), named("notepad")), ("a.txt", "notepad"));
     }
 }
