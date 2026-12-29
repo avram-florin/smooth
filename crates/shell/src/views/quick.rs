@@ -5,6 +5,7 @@ use crate::ui::*;
 use smooth_core::config::{Theme, Tile};
 use smooth_core::i18n::tr;
 use smooth_core::{rect, Rect};
+use smooth_platform::drives::Drive;
 use smooth_platform::net::{Bluetooth, Wifi};
 use smooth_platform::power::Mode;
 use smooth_platform::vpn;
@@ -204,6 +205,10 @@ fn small_height(st: &State) -> f32 {
     }
 }
 
+/// The drives that can be pulled out.
+fn drives_height(st: &State) -> f32 {
+    st.drives.len() as f32 * 54.0
+}
 /// The icons in the background, and the last row.
 fn foot_height(st: &State) -> f32 {
     match tray(st).len().div_ceil(TRAY_COLS) {
@@ -216,7 +221,7 @@ pub fn size(st: &State, ctx: Ctx, q: Quick) -> (f32, f32) {
     let h = match q {
         Quick::Main => {
             let sliders = 1.0 + brightness(st, ctx).is_some() as u8 as f32;
-            PAD * 2.0 + tiles_height(tiles(st, true).len(), WIDE) + sliders * 48.0 + small_height(st) + foot_height(st)
+            PAD * 2.0 + tiles_height(tiles(st, true).len(), WIDE) + sliders * 48.0 + small_height(st) + drives_height(st) + foot_height(st)
         }
         Quick::Wifi | Quick::Bluetooth => 440.0,
         Quick::Vpn => (PAD * 2.0 + 48.0 + (st.net.vpns.len() as f32 * 48.0).max(150.0) + 46.0).min(440.0),
@@ -477,7 +482,7 @@ fn main(ui: &mut Ui, mut a: Rect) {
 
     // Use the tile area so the volume control and the tray stay under the pointer.
     let all = small_height(st);
-    let mut area = a.cut_top(all.min((a.h - foot_height(st)).max(SMALL.1)));
+    let mut area = a.cut_top(all.min((a.h - drives_height(st) - foot_height(st)).max(SMALL.1)));
     if st.mixer {
         ui.text(label, area.cut_top(28.0).inset(4.0, 0.0), 12.5, 600, c.dim);
         area.cut_bottom(12.0);
@@ -488,6 +493,10 @@ fn main(ui: &mut Ui, mut a: Rect) {
         ui.out.body = Some((area, all - 12.0));
     } else {
         small_tiles(ui, area);
+    }
+    for d in &st.drives {
+        drive(ui, a.cut_top(46.0), d);
+        a.cut_top(8.0);
     }
     let icons = tray(st);
     if !icons.is_empty() {
@@ -519,6 +528,30 @@ fn main(ui: &mut Ui, mut a: Rect) {
         let whole = tr("{} is listening").replace("{}", &name);
         // Next to the battery there is often only room for the name.
         ui.text(if ui.p.measure(&whole, 12.5, 400) <= foot.w { &whole } else { &name }, foot, 12.5, 400, c.dim);
+    }
+}
+
+/// A click opens it, the button lets go of it.
+fn drive(ui: &mut Ui, r: Rect, d: &Drive) {
+    let c = ui.c;
+    let (name, going) = (d.name(), ui.st.ejecting.contains(&d.number));
+    let free = || d.free().map(|n| tr("{} free").replace("{}", &bytes(n))).unwrap_or_default();
+    let sub = if going { tr("Ejecting…").into() } else { free() };
+    ui.card(r);
+    let mut q = r.inset(14.0, 0.0);
+    ui.p.icon(g::USB, q.cut_left(20.0), 16.0, c.text);
+    q.cut_left(12.0);
+    let label = tr("Eject");
+    let b = q.cut_right(ui.p.measure(label, 12.0, 600) + 24.0);
+    let b = b.center(b.w, 28.0);
+    q.cut_right(8.0);
+    ui.text(&name, if sub.is_empty() { q } else { rect(q.x, q.y + 5.0, q.w, 19.0) }, 13.0, 600, c.text);
+    ui.text(&sub, rect(q.x, q.y + 23.0, q.w, 16.0), 11.5, 400, c.dim);
+    if let Some(first) = d.disks.first().filter(|_| !going) {
+        ui.spot(r, &name, 16.0, Act::Url(format!("{}:\\", first.letter))).detail = sub;
+        ui.plate(b, 10.0, c.track);
+        ui.center(label, b, 12.0, 600, c.text);
+        ui.spot(b, &format!("{label}: {name}"), 10.0, Act::Eject(d.number));
     }
 }
 

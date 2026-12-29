@@ -277,6 +277,8 @@ pub enum Act {
     CloseDesktop,
     TaskView,
     EmptyRecycleBin,
+    /// Let go of the drive with that number, so that it can be pulled out.
+    Eject(u32),
     CloseWindow(isize),
     Media(os::media::Cmd),
     Timer(i64),
@@ -648,6 +650,9 @@ pub struct State {
     pub night: Option<bool>,
     pub plans: Vec<os::power::Plan>,
     pub in_use: os::privacy::InUse,
+    /// The drives that can be pulled out, and the numbers of those that somebody wants to.
+    pub drives: Vec<os::drives::Drive>,
+    pub ejecting: Vec<u32>,
     /// What the keyboard types; without any layouts while nobody wants to know.
     pub keyboard: os::keyboard::Now,
     pub keyboard_until: Option<Instant>,
@@ -855,6 +860,8 @@ impl State {
             all_dark: false,
             night: None,
             plans: vec![],
+            drives: vec![],
+            ejecting: vec![],
             in_use: Default::default(),
             keyboard: Default::default(),
             keyboard_until: None,

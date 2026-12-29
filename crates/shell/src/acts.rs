@@ -287,6 +287,13 @@ impl App {
                 self.close(false);
                 util::thread("empty bin", util::empty_recycle_bin);
             }
+            Act::Eject(n) => {
+                if let Some(d) = self.st.drives.iter().find(|d| d.number == n && !self.st.ejecting.contains(&n)).cloned() {
+                    self.st.ejecting.push(n);
+                    self.dirty |= topic::POWER;
+                    jobs::eject(&self.link, d);
+                }
+            }
             Act::CloseWindow(h) => self.close_window(h),
 
             Act::Media(c) => {
