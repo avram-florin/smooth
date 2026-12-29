@@ -424,8 +424,8 @@ pub fn open(target: &str) -> bool {
 pub fn run(target: &str, args: &str, admin: bool) -> bool {
     let dir = std::path::Path::new(target).parent().filter(|p| p.is_dir()).map(|p| p.to_string_lossy().into_owned()).unwrap_or_default();
     // What we start gets our rights. Those of an administrator are only for what was asked to have them.
-    if let Some(shell) = (!admin).then(lower).flatten() {
-        return ask(&shell, target, args, &dir, "open").is_ok();
+    if let Some(done) = (!admin).then(lower).flatten().and_then(|shell| through(shell, target, args, &dir)) {
+        return done;
     }
     unsafe {
         // Asked without a window of ours in front, Windows takes it for something in the background, and its question
@@ -436,8 +436,17 @@ pub fn run(target: &str, args: &str, admin: bool) -> bool {
     }
 }
 /// Whom to ask while we have the rights of an administrator and what we open should not.
-fn lower() -> Option<IShellDispatch2> {
-    crate::wins::elevated(std::process::id()).then(desktop)?.ok()
+fn lower() -> Option<Result<IShellDispatch2>> {
+    crate::wins::elevated(std::process::id()).then(desktop)
+}
+/// With nobody to ask, nothing is opened rather than with our rights. `None`: only Explorer, which would be the one to
+/// ask, is still for us to start.
+fn through(shell: Result<IShellDispatch2>, target: &str, args: &str, dir: &str) -> Option<bool> {
+    match shell {
+        Ok(shell) => Some(ask(&shell, target, args, dir, "open").is_ok()),
+        Err(_) if args.is_empty() && target.eq_ignore_ascii_case(&explorer()) => None,
+        Err(_) => Some(false),
+    }
 }
 /// The desktop, which opens things with its own rights. While Explorer is not running there is none.
 fn desktop() -> Result<IShellDispatch2> {
@@ -461,7 +470,7 @@ fn ask(shell: &IShellDispatch2, target: &str, args: &str, dir: &str, verb: &str)
 /// Open a file with the program that changes such files.
 pub fn edit(path: &str) -> bool {
     if let Some(shell) = lower() {
-        return ask(&shell, path, "", "", "edit").is_ok();
+        return shell.and_then(|shell| ask(&shell, path, "", "", "edit")).is_ok();
     }
     unsafe { ShellExecuteW(None, w!("edit"), &HSTRING::from(path), None, None, SW_SHOWNORMAL).0 as isize > 32 }
 }
@@ -489,8 +498,8 @@ fn by_explorer(command: &str) -> bool {
     program.is_empty() || program.rsplit(['\\', '/']).next() == Some("explorer.exe")
 }
 /// Show a file selected in its folder.
-pub fn reveal(path: &str) {
-    run(&explorer(), &format!("/select,\"{path}\""), false);
+pub fn reveal(path: &str) -> bool {
+    run(&explorer(), &format!("/select,\"{path}\""), false)
 }
 
 /// Windows asks before it does this, and says so when it did not work. Blocks, as `recycle` does.
@@ -770,6 +779,14 @@ mod tests {
     fn no_whole_drive_goes_to_the_recycle_bin() {
         assert!([r"C:\a.txt", r"D:\Old things\", r"\\server\share\a.txt"].iter().all(|f| super::can_go(f)));
         assert!(![r"D:\", "D:", r"\\server\share", r"\\server\share\", "a.txt", r"\a.txt", r"D:\a\..", ""].iter().any(|f| super::can_go(f)));
+    }
+    #[test]
+    fn without_explorer_only_explorer_is_started() {
+        let nobody = |target: &str, args| super::through(Err(windows::core::Error::empty()), target, args, "");
+        assert_eq!(nobody(&super::system("cmd.exe"), ""), Some(false));
+        assert_eq!(nobody("ms-settings:", ""), Some(false));
+        assert_eq!(nobody(&super::explorer(), ""), None);
+        assert_eq!(nobody(&super::explorer(), r"/select,C:\a.txt"), Some(false));
     }
     #[test]
     #[ignore = "opens a window for a moment, and needs Explorer"]

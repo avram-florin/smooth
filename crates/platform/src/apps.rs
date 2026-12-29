@@ -267,6 +267,10 @@ pub fn uninstall(r: &Remove) -> std::result::Result<bool, String> {
     if crate::util::run(&program, &args, false) {
         return Ok(true);
     }
+    // Asked through Explorer, there is no error that would say more.
+    if crate::wins::elevated(std::process::id()) {
+        return Err(String::new());
+    }
     let e = Error::from_thread();
     if e.code() == ERROR_CANCELLED.to_hresult() {
         Ok(false)
