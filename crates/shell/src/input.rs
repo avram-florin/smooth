@@ -623,7 +623,7 @@ impl App {
         }
         if let Some(t) = s.tip.filter(|t| !t.is_empty()) {
             // One inside it leaves it open, or nobody could reach its buttons.
-            if self.soft && slot != Slot::Pop {
+            if self.soft && !self.shown.panel.as_ref().is_some_and(|p| p.monitor == mon && inside(slot, own)) {
                 self.close(false);
             }
             self.shown.tip = Some(Panel { what: What::Tip(t), monitor: mon, from: r });
@@ -2365,6 +2365,11 @@ fn beside(open: Option<&What>, hit: Option<(Slot, Option<Place>)>) -> bool {
     open == Some(&What::Switcher) && !matches!(hit, Some((Slot::Sheet, _)))
 }
 
+/// Whether that is in the open panel: beside the bar, or in the island `own` that has grown into it.
+fn inside(slot: Slot, own: Option<Island>) -> bool {
+    slot == Slot::Pop || matches!(slot, Slot::Bar(i) if own == Some(i))
+}
+
 /// The window a button is about.
 fn window_of(act: &Act) -> Option<isize> {
     match act {
@@ -2415,6 +2420,17 @@ fn pointer_moved(origin: &mut Option<(i32, i32)>, at: (i32, i32)) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_button_in_what_opened_by_pointing_leaves_it_open() {
+        let look = smooth_platform::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, language: "en", accent: None };
+        let mut st = State::new(Default::default(), look);
+        let own = |st: &State| crate::overlay::grows_from(st, &What::Shot);
+        assert!(inside(Slot::Bar(Island::Pill), own(&st)), "the card has grown out of the pill");
+        assert!(!inside(Slot::Bar(Island::Status), own(&st)));
+        st.cfg.bar.floating_panels = true;
+        assert!(inside(Slot::Pop, own(&st)) && !inside(Slot::Bar(Island::Pill), own(&st)), "it is beside the pill");
+    }
 
     #[test]
     fn a_whole_window_shows_after_a_rest_and_changes_at_once() {
