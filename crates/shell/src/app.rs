@@ -1943,6 +1943,7 @@ impl App {
                 self.say(tr("The pins are in Start now"), "");
             }
             Msg::Apps(v) => {
+                let (v, initials) = in_order(v);
                 if st.apps == v {
                     return;
                 }
@@ -1958,7 +1959,7 @@ impl App {
                     self.icon_retries.retain(|k| !other.iter().any(|o| o == k));
                     self.dirty |= topic::ICONS;
                 }
-                st.apps = v;
+                (st.apps, st.initials) = (v, initials);
                 self.mend_pins();
                 self.windows();
                 self.schedule_icon_retry();
@@ -2172,7 +2173,11 @@ impl App {
     /// Everything about how it looks: language, colours, motion.
     pub fn look(&mut self) {
         let sys = self.st.look;
+        let was = smooth_core::i18n::tag();
         smooth_core::i18n::set_language(smooth_core::i18n::resolve(&self.st.cfg.general.language, sys.language));
+        if smooth_core::i18n::tag() != was {
+            (self.st.apps, self.st.initials) = in_order(std::mem::take(&mut self.st.apps));
+        }
         smooth_core::i18n::set_typed(&util::typed_languages());
         self.region();
         self.st.rtl = smooth_core::i18n::rtl();
