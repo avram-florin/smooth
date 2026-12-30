@@ -71,6 +71,8 @@ fn plain(title: &str) -> String {
 }
 /// Where to ask for a song; `None` for what is hardly one.
 pub fn address(title: &str, artist: &str, duration: f64) -> Option<String> {
+    // Apple Music says "Artist — Album".
+    let artist = artist.split(" — ").next().unwrap_or_default();
     let artist = artist.trim().trim_end_matches(" - Topic").trim_end_matches("VEVO").trim();
     if title.trim().is_empty() || artist.is_empty() || duration > 0.0 && !(40.0..1200.0).contains(&duration) {
         return None;
@@ -130,6 +132,8 @@ mod tests {
         assert_eq!(address("A Band - Video Games (Official Video)", "A Band", 200.0).unwrap(), "https://lrclib.net/api/search?track_name=Video%20Games&artist_name=A%20Band");
         // Such channels are written without spaces.
         assert_eq!(address("A Band - Song", "ABandVEVO", 200.0).unwrap(), "https://lrclib.net/api/search?track_name=Song&artist_name=A%20Band");
+        // Apple Music puts the album behind the artist.
+        assert_eq!(address("A Song", "Band — An Album (Deluxe Version)", 200.0).unwrap(), "https://lrclib.net/api/search?track_name=A%20Song&artist_name=Band");
         assert_eq!((address("Talk", "", 200.0), address("Talk", "Channel", 5000.0), address(" ", "x", 200.0)), (None, None, None));
     }
     #[test]
