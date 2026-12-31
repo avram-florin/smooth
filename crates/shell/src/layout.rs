@@ -11,9 +11,13 @@ use std::cmp::Ordering;
 pub const GAP: f32 = 8.0;
 /// How far panels stay from the edges of the screen at least.
 const MARGIN: f32 = 8.0;
+/// How far the windows stay from the bar. One that is right at the edge of the screen touches them too.
+fn air(st: &State) -> f32 {
+    st.cfg.bar.distance.min(4.0)
+}
 /// How deep the strip is that is kept free for the bar.
 pub fn strip(st: &State) -> f32 {
-    st.cfg.bar.distance + bar::PILL_H + 4.0
+    st.cfg.bar.distance + bar::PILL_H + air(st)
 }
 
 /// Are there apps the bar of a screen has no room for?
@@ -23,7 +27,7 @@ pub fn more_apps(st: &State, sh: &Shared, mut ctx: Ctx) -> bool {
 }
 /// How far the islands move towards the edge to lie in the middle of the strip, when that is one piece of glass.
 pub fn sink(st: &State) -> f32 {
-    ((st.cfg.bar.distance - 4.0) / 2.0).round()
+    ((st.cfg.bar.distance - air(st)) / 2.0).round()
 }
 
 /// Whether the islands go from right to left, as the taskbar of Windows does in such a language. An upright bar stays on the
@@ -738,7 +742,8 @@ mod tests {
                 let pill = seat(v.iter().find(|i| i.0 == Island::Pill).unwrap().1);
                 let last = edge.turn((ctx.w, ctx.h)).0 - seat(v[v.len() - 1].1).end();
                 assert_eq!((pill.off, seat(v[0].1).at, last), (distance, distance, distance), "{edge:?}");
-                assert_eq!(strip(&st) - pill.far(), 4.0, "the windows end just above it");
+                assert_eq!(strip(&st) - pill.far(), if distance == 0.0 { 0.0 } else { 4.0 }, "the windows end just above it");
+                assert!(sink(&st) >= 0.0, "it never leaves the edge");
             }
         }
     }
