@@ -1155,6 +1155,7 @@ impl App {
             Tick::Apps => {
                 self.apps_at = None;
                 self.refresh_apps();
+                self.renew_icons();
                 if let Some(ms) = self.apps_again.pop() {
                     self.after(Tick::Apps, ms);
                 }
@@ -2505,6 +2506,15 @@ impl App {
         self.apps_at = None;
         self.apps_again = vec![10_000, 4000];
         self.later(Tick::Apps, ms);
+    }
+    /// Apps may have got other icons. Those on show stay until the new ones are there.
+    fn renew_icons(&self) {
+        let icons = self.st.icons.borrow();
+        for a in self.st.apps.iter().filter(|a| icons.get(&a.id).is_some_and(Option::is_some)) {
+            // A program known by its path may have no icon, and then its window has one.
+            let task = self.st.tasks.iter().find(|t| t.id == a.id && t.id.contains(":\\"));
+            self.to.loader.renew(a.id.clone(), task.and_then(|t| t.windows.first().copied()));
+        }
     }
     fn refresh_search(&mut self) {
         if self.panel() != Some(&What::Start) {
