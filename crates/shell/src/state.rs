@@ -1434,9 +1434,11 @@ impl State {
         let picture = t.windows.iter().find_map(|w| self.badges.get(w)).cloned();
         picture.map(Badge::Picture).or_else(|| number(&t.id).or_else(of_window).map(Badge::Number))
     }
-    /// How far an app is with something; of several windows the one that will take longest.
+    /// How far an app is with something; of several windows the one that will take longest. Less than one per
+    /// cent is nothing to show: a program can say that it is at work and never get anywhere.
     pub fn progress(&self, t: &Task) -> Option<os::tray::Progress> {
-        t.windows.iter().filter_map(|w| self.progress.get(w)).filter(|_| self.cfg.bar.badges).min_by_key(|p| p.percent).copied()
+        let seen = |p: &&os::tray::Progress| self.cfg.bar.badges && (p.percent > 0 || p.pace != os::tray::Pace::Going);
+        t.windows.iter().filter_map(|w| self.progress.get(w)).filter(seen).min_by_key(|p| p.percent).copied()
     }
     /// Does a program want the user?
     pub fn alert(&self, t: &Task) -> bool {
@@ -1835,6 +1837,11 @@ pub mod tests {
             st.progress(&Task { id: "a".into(), windows: windows.to_vec(), pinned: false }).map(|p| p.percent)
         };
         assert_eq!((of(&[1, 2, 3], true), of(&[1, 2], true), of(&[1], true), of(&[2], false)), (Some(12), Some(98), None, None));
+        // At work, but nothing to show for it yet.
+        st.cfg.bar.badges = true;
+        st.progress = [(4, at(0)), (5, os::tray::Progress { percent: 0, pace: os::tray::Pace::Paused }), (6, at(1))].into();
+        let of = |windows: &[isize]| st.progress(&Task { id: "a".into(), windows: windows.to_vec(), pinned: false }).map(|p| p.percent);
+        assert_eq!((of(&[4]), of(&[5]), of(&[4, 6])), (None, Some(0), Some(1)));
     }
     #[test]
     fn a_pinned_profile_is_known_without_a_window() {
