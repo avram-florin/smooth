@@ -397,16 +397,15 @@ pub fn icon(id: &str, px: i32, light: bool) -> Option<Pixels> {
 /// Is there an icon in this program, or in what a shortcut names? Some only give one to their windows.
 pub fn has_icon(path: &str) -> bool {
     let any = |p: PCWSTR| unsafe { ExtractIconExW(p, -1, None, None, 0) > 0 };
-    if !path.to_lowercase().ends_with(".lnk") {
-        return any(PCWSTR(HSTRING::from(path).as_ptr()));
-    }
     let named = || unsafe {
         let x: IExtractIconW = item(path).ok()?.BindToHandler(None, &BHID_SFUIObject).ok()?;
         let (mut file, mut index, mut how) = ([0u16; 1024], 0, 0);
         x.GetIconLocation(GIL_FORSHELL, &mut file, &mut index, &mut how).ok()?;
         (how & GIL_NOTFILENAME == 0 && file[0] != 0 && any(PCWSTR(file.as_ptr()))).then_some(())
     };
-    named().is_some() || any(PCWSTR(HSTRING::from(behind(path).0).as_ptr()))
+    let own = if path.to_lowercase().ends_with(".lnk") { named().is_some() } else { any(PCWSTR(HSTRING::from(path).as_ptr())) };
+    // Windows lists many programs by a folder it knows, as in `{1AC14E77-…}\cmd.exe`. That is no place on the disk.
+    own || any(PCWSTR(HSTRING::from(behind(path).0).as_ptr()))
 }
 /// The icon straight from the file it is in. The usual way leaves every icon it has touched in a
 /// list of the shell's, at 256×256 and for as long as the process lives: 48 MB for all apps here.
@@ -1000,8 +999,10 @@ mod tests {
     }
     #[test]
     fn programs_with_and_without_an_icon() {
+        let _ = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) };
         assert!(has_icon(&format!("{}\\explorer.exe", std::env::var("SystemRoot").unwrap())));
         assert!(!has_icon(&std::env::current_exe().unwrap().to_string_lossy()), "tests are built without one");
+        assert!(has_icon(r"{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\cmd.exe"), "how the Start menu calls it");
     }
     #[test]
     fn a_shortcut_of_a_program_without_an_icon_has_none_either() {
