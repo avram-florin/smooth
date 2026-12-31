@@ -384,7 +384,15 @@ pub fn icon(id: &str, px: i32, light: bool) -> Option<Pixels> {
     }
     unsafe {
         let it = item(id).ok()?;
-        if let Some(p) = drawn(&it, px) {
+        let own = match drawn(&it, px, false) {
+            // Shortcuts to an address do this. Many games have one.
+            Err(e) if e.code() == E_NOINTERFACE => {
+                let id = id.to_string();
+                apart(move || drawn(&item(&id).ok()?, px, true).ok()?).flatten()
+            }
+            p => p.ok().flatten(),
+        };
+        if let Some(p) = own {
             return Some(image::trim(p));
         }
         let f: IShellItemImageFactory = it.cast().ok()?;
@@ -408,27 +416,45 @@ pub fn has_icon(path: &str) -> bool {
     };
     named().is_some() || any(PCWSTR(HSTRING::from(behind(path).0).as_ptr()))
 }
+/// Some handlers refuse to work on a thread that shares its objects with others.
+fn apart<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> Option<T> {
+    let own = std::thread::spawn(move || unsafe {
+        let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+        let r = f();
+        CoUninitialize();
+        r
+    });
+    own.join().ok()
+}
+/// Is this place on a drive? It can come as an address, too.
+fn on_a_drive(place: &str) -> bool {
+    place.strip_prefix("file:///").unwrap_or(place).get(1..2) == Some(":")
+}
 /// The icon straight from the file it is in. The usual way leaves every icon it has touched in a
 /// list of the shell's, at 256×256 and for as long as the process lives: 48 MB for all apps here.
-fn drawn(it: &IShellItem, px: i32) -> Option<Pixels> {
+/// With `near` only from a drive: a shortcut that was downloaded must not lead to a computer of somebody else.
+fn drawn(it: &IShellItem, px: i32, near: bool) -> Result<Option<Pixels>> {
     unsafe {
-        let x: IExtractIconW = it.BindToHandler(None, &BHID_SFUIObject).ok()?;
+        let x: IExtractIconW = it.BindToHandler(None, &BHID_SFUIObject)?;
         let (mut path, mut index, mut flags) = ([0u16; 1024], 0, 0);
-        x.GetIconLocation(GIL_FORSHELL, &mut path, &mut index, &mut flags).ok()?;
+        x.GetIconLocation(GIL_FORSHELL, &mut path, &mut index, &mut flags)?;
+        if near && !on_a_drive(&crate::util::text(&path)) {
+            return Ok(None);
+        }
         if flags & GIL_NOTFILENAME == 0 {
-            return in_file(PCWSTR(path.as_ptr()), index, px);
+            return Ok(in_file(PCWSTR(path.as_ptr()), index, px));
         }
         let mut h = HICON::default();
         // Nothing comes back for a size the program does not have, and the usual way puts a frame around a small icon.
         for s in [px, 128, 64, 48, 32] {
-            x.Extract(PCWSTR(path.as_ptr()), index as u32, Some(&mut h), None, s as u32).ok()?;
+            x.Extract(PCWSTR(path.as_ptr()), index as u32, Some(&mut h), None, s as u32)?;
             if !h.is_invalid() {
                 break;
             }
         }
         let p = image::from_hicon(h);
         let _ = DestroyIcon(h);
-        p
+        Ok(p)
     }
 }
 fn in_file(path: impl Param<PCWSTR>, index: i32, px: i32) -> Option<Pixels> {
@@ -454,18 +480,15 @@ pub fn preview(path: &str, px: i32) -> Option<Pixels> {
 /// Tool take files in no other way.
 fn open_with(path: &str, part: &str) -> bool {
     let (path, part) = (path.to_string(), part.to_string());
-    // The handlers refuse to work on a thread that shares its objects with others.
-    let own = std::thread::spawn(move || unsafe {
-        let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+    let own = apart(move || {
         let done = invoke(&path, &part).is_ok();
         if done {
             // Leaving at once would take the request along.
             std::thread::sleep(std::time::Duration::from_secs(2));
         }
-        CoUninitialize();
         done
     });
-    own.join().unwrap_or(false)
+    own.unwrap_or(false)
 }
 fn invoke(path: &str, part: &str) -> Result<()> {
     unsafe {
@@ -1025,6 +1048,24 @@ mod tests {
         assert!(has_icon(&custom.to_string_lossy()), "the shortcut names an icon of its own");
         assert!(has_icon(&format!(r"{windows}\explorer.exe")));
         let _ = std::fs::remove_dir_all(&dir);
+    }
+    #[test]
+    fn icons_from_other_computers_are_left_alone() {
+        assert!(on_a_drive(r"C:\Games\x.exe") && on_a_drive("file:///D:/Games/x.ico"));
+        for p in [r"\\server\x.ico", "//server/x.ico", r"\\?\UNC\server\x.ico", "file://server/x.ico", "file:////server/x.ico", "file:///%5C%5Cserver/x.ico", "https://a.b/x.ico", ""] {
+            assert!(!on_a_drive(p), "{p}");
+        }
+    }
+    #[test]
+    fn a_shortcut_to_an_address_has_the_icon_it_names() {
+        let _ = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
+        let windows = std::env::var("SystemRoot").unwrap();
+        let (file, program) = (std::env::temp_dir().join(format!("smooth-address-{}.url", std::process::id())), format!(r"{windows}\explorer.exe"));
+        std::fs::write(&file, format!("[InternetShortcut]\r\nURL=com.epicgames.launcher://apps/x?action=launch\r\nIconIndex=0\r\nIconFile={program}\r\n")).unwrap();
+        let (is, should) = (icon(&file.to_string_lossy(), 64, false), icon(&program, 64, false));
+        std::fs::remove_file(&file).unwrap();
+        let (is, should) = (is.unwrap(), should.unwrap());
+        assert!((is.w, is.h) == (should.w, should.h) && is.bgra == should.bgra);
     }
     #[test]
     fn a_document_is_forgotten_but_not_deleted() {
