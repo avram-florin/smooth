@@ -278,6 +278,10 @@ goes, and a screenshot that nobody took flies back into the pill.
 Whoever asks Explorer for something waits for its answer. That is what the thread `taskbar` is for: the interface only ever leaves a
 request there and goes on, even if Explorer never answers. On the way out it waits two seconds, and leaves the rest to the guard.
 
+Programs that ask whether the taskbar hides itself hear that it does not (`answer_appbar`): it never comes back, and browsers would leave two
+lines of pixels free for it below a maximised window. Explorer puts its own taskbar in front now and then, for up to two seconds, and then
+it answers itself. What is maximised does not ask again on its own, so it has to work out its frame anew once we are back (`look_again`).
+
 The bar reserves its strip as an ordinary app bar, so maximised windows end above it. How high that is depends on the distance from the
 edge, which one can choose; the windows hear of a new one only when the slider is at rest. A bar that hides by itself reserves nothing.
 Explorer does not always say so when it drops the strip, so the look every two seconds (see *Hiding*) compares the work area too, and asks for
