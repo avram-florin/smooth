@@ -322,6 +322,11 @@ fn item(id: &str) -> Result<IShellItem> {
     }
 }
 
+/// An app as Windows would drag it out of its own Start menu. What takes it makes a shortcut of it.
+pub fn dragged(id: &str) -> Result<IDataObject> {
+    unsafe { item(id)?.BindToHandler(None, &BHID_DataObject) }
+}
+
 /// The program behind a shortcut, and the arguments it is started with.
 fn behind(id: &str) -> (String, String) {
     let Some(i) = item(id).ok().and_then(|i| i.cast::<IShellItem2>().ok()) else { return Default::default() };
@@ -997,6 +1002,32 @@ mod tests {
         assert!(with_explorer(vec![]).is_empty());
         let listed = App { id: EXPLORER.to_lowercase(), ..Default::default() };
         assert_eq!(with_explorer(vec![listed.clone()]), [listed]);
+    }
+    #[test]
+    fn an_app_that_is_dropped_in_a_folder_becomes_a_shortcut() {
+        use windows::Win32::System::Ole::*;
+        use windows::Win32::System::SystemServices::MK_LBUTTON;
+        let dir = std::env::temp_dir().join(format!("smooth-dropped-app-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        unsafe {
+            OleInitialize(None).unwrap();
+            let data = dragged(EXPLORER).unwrap();
+            let there: IDropTarget = item(&dir.to_string_lossy()).unwrap().BindToHandler(None, &BHID_SFUIObject).unwrap();
+            let mut effect = DROPEFFECT_LINK;
+            there.DragEnter(&data, MK_LBUTTON, POINTL::default(), &mut effect).unwrap();
+            assert_eq!(effect, DROPEFFECT_LINK);
+            there.Drop(&data, MK_LBUTTON, POINTL::default(), &mut effect).unwrap();
+        }
+        let links = || shortcuts(&dir).len();
+        for _ in 0..50 {
+            if links() > 0 {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(100));
+        }
+        assert_eq!(links(), 1);
+        let _ = std::fs::remove_dir_all(&dir);
     }
     #[test]
     fn programs_with_and_without_an_icon() {
