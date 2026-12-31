@@ -276,7 +276,8 @@ pub enum Act {
     ChooseIcon(String),
     ResetIcon(String),
     CloseApp(String),
-    EndTask(String),
+    /// All programs of an app, or only that of one window.
+    EndTask(String, Option<isize>),
     EndProcess(u32),
     EndProgram(os::stats::Process),
     Window(isize),
@@ -1214,6 +1215,14 @@ impl State {
         } else {
             all
         }
+    }
+    /// The programs behind the windows of an app, or behind one of them: each window can have its own.
+    pub fn programs(&self, id: &str, window: Option<isize>) -> Vec<u32> {
+        let own = |w: &&os::wins::Win| self.owner.get(&w.hwnd).is_some_and(|o| o == id) && window.is_none_or(|h| h == w.hwnd);
+        let mut pids: Vec<u32> = self.wins.iter().filter(own).map(|w| w.pid).collect();
+        pids.sort_unstable();
+        pids.dedup();
+        pids
     }
     /// The window that a button stands for, if each has its own.
     pub fn one(&self, t: &Task) -> Option<&os::wins::Win> {

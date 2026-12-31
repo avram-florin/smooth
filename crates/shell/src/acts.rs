@@ -55,7 +55,7 @@ fn brings_nothing(a: &Act) -> bool {
             | Act::ResetIcon(_)
             | Act::HideApp(_)
             | Act::CloseApp(_)
-            | Act::EndTask(_)
+            | Act::EndTask(..)
             | Act::EndProcess(_)
             | Act::EndProgram(_)
             | Act::Set(_)
@@ -256,10 +256,8 @@ impl App {
                     wins::close(h);
                 }
             }
-            Act::EndTask(id) => {
-                let mut pids: Vec<u32> = self.st.wins.iter().filter(|w| self.st.owner.get(&w.hwnd) == Some(&id)).map(|w| w.pid).collect();
-                pids.sort_unstable();
-                pids.dedup();
+            Act::EndTask(id, window) => {
+                let pids = self.st.programs(&id, window);
                 let failed = pids.into_iter().filter(|p| !wins::end_task(*p)).count();
                 if failed > 0 {
                     self.say(tr("Windows did not allow it"), &self.st.app_name(&id));
