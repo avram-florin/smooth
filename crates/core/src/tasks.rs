@@ -65,10 +65,15 @@ pub fn to_show(windows: &[isize], active: isize) -> Option<isize> {
     windows.iter().find(|w| **w == active).or(windows.first()).copied()
 }
 
-/// The window of a player to bring forward: the one that names the song, as a browser does for the page in front, or else any.
+/// Whether the title of a window names the song, as that of a browser does for the page in front.
+pub fn names(title: &str, song: &str) -> bool {
+    let song = song.trim();
+    !song.is_empty() && title.to_lowercase().contains(&song.to_lowercase())
+}
+
+/// The window of a player to bring forward: the one that names the song, or else any.
 pub fn playing(song: &str, windows: &[(isize, &str)], active: isize) -> Option<isize> {
-    let song = song.trim().to_lowercase();
-    let all = |named: bool| windows.iter().filter(|w| !named || !song.is_empty() && w.1.to_lowercase().contains(&song)).map(|w| w.0).collect::<Vec<_>>();
+    let all = |named: bool| windows.iter().filter(|w| !named || names(w.1, song)).map(|w| w.0).collect::<Vec<_>>();
     to_show(&all(true), active).or_else(|| to_show(&all(false), active))
 }
 
