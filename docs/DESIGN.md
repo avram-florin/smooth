@@ -313,6 +313,9 @@ goes by a list of its own that nobody can read, so the two may disagree. `wins.r
 `core/tasks.rs` decides: it stays out unless its app is in `always_show`. The same goes for windows that let clicks through. Tool windows and
 windows that belong to another one are never offered.
 
+Nor does Windows tell anybody when a window that is there already comes back onto the taskbar with `AddTab`. So one that is not on the bar
+when it is shown or comes to the front is looked at again after a second (`Tick::Newcomer`).
+
 ## Hiding
 
 What a screen shows of the bar is one of four things (`Side` in `shell/overlay.rs`): all of it, only the pill, only a panel in the middle

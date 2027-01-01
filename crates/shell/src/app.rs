@@ -67,6 +67,8 @@ pub enum Tick {
     /// The pause was more than the gap between two songs.
     Song,
     Windows,
+    /// Does a window that has just come belong on the bar by now?
+    Newcomer,
     /// Is anything covering a screen?
     Look,
     Cover,
@@ -982,7 +984,7 @@ impl App {
             }
             Tick::Level => self.level(),
             Tick::Rested => crate::uia::publish(self),
-            Tick::Windows => {
+            Tick::Windows | Tick::Newcomer => {
                 self.windows();
                 self.look_around();
             }
@@ -1330,7 +1332,6 @@ impl App {
     }
 
     fn shell(&mut self, code: u32, h: isize) {
-        const ACTIVATED: [u32; 2] = [4, 0x8004];
         /// The title or the icon of a window is another one.
         const REDRAW: u32 = 6;
         const FLASH: u32 = 0x8006;
@@ -1350,6 +1351,9 @@ impl App {
                 }
             }
             return;
+        }
+        if may_come_later(code, self.st.owner.contains_key(&h)) {
+            self.later(Tick::Newcomer, 1000);
         }
         if ACTIVATED.contains(&code) {
             self.activated();
@@ -3731,6 +3735,16 @@ impl App {
     }
 }
 
+/// What the shell hook says when a window has come, and when one is in front.
+const CREATED: u32 = 1;
+const ACTIVATED: [u32; 2] = [4, 0x8004];
+
+/// May a window that is not on the bar still get there without anybody saying so? Some programs show it first and ask for
+/// its place on the taskbar afterwards.
+fn may_come_later(code: u32, on_bar: bool) -> bool {
+    !on_bar && (code == CREATED || ACTIVATED.contains(&code))
+}
+
 /// Whether Smooth should step aside for a game.
 /// While already stepped aside, keep hands off as long as a native Windows shell overlay (Start
 /// menu, Search, Task View) holds foreground focus so a second `Win` press closes the native menu
@@ -3782,6 +3796,13 @@ mod tests {
         assert_eq!(measure_every(true, false, true, 0), Some(0));
         assert_eq!(measure_every(true, false, true, 1), Some(250));
         assert_eq!(measure_every(true, false, true, 2), Some(5000));
+    }
+
+    #[test]
+    fn only_new_windows_are_looked_at_again() {
+        let codes = [CREATED, 2, ACTIVATED[0], 6, ACTIVATED[1], 0x8006];
+        assert_eq!(codes.map(|c| may_come_later(c, false)), [true, false, true, false, true, false]);
+        assert_eq!(codes.map(|c| may_come_later(c, true)), [false; 6]);
     }
 
     #[test]
