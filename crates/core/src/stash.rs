@@ -122,7 +122,7 @@ impl StashItem {
     fn words(&self) -> String {
         const FAR: usize = 20_000;
         let mut t = match &self.kind {
-            StashKind::Text(t) => t.chars().take(FAR).collect(),
+            StashKind::Text(t) => t[..t.char_indices().nth(FAR).map_or(t.len(), |c| c.0)].to_string(),
             StashKind::Files(f) => f.iter().flat_map(|f| [f.as_str(), "\n"]).collect(),
             StashKind::Code { code, from } => format!("{code}\n{from}\ncode\n{}", tr("Code")),
             StashKind::Image(_) => String::new(),

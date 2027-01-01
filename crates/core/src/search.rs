@@ -73,9 +73,18 @@ fn letters(text: &str) -> Vec<char> {
 /// A text the way it is compared: small letters without accents.
 pub fn plain(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
-    for c in text.chars().filter(|c| !accent(c)) {
+    let mut rest = text;
+    while !rest.is_empty() {
+        // Most of it needs no looking up, and a long stretch of that is copied at once.
+        let n = rest.bytes().position(|b| !b.is_ascii()).unwrap_or(rest.len());
+        let at = out.len();
+        out.push_str(&rest[..n]);
+        out[at..].make_ascii_lowercase();
+        rest = &rest[n..];
+        let Some(c) = rest.chars().next() else { break };
+        rest = &rest[c.len_utf8()..];
         match both(c) {
-            _ if c.is_ascii() => out.push(c.to_ascii_lowercase()),
+            _ if accent(&c) => {}
             Some(two) => out.extend(two.map(fold)),
             None => out.push(fold(c)),
         }
@@ -289,6 +298,12 @@ mod tests {
         assert!(!mentions("hide clock", &row));
         for (typed, text) in [("grösse", "Größe"), ("grosse", "Größe"), ("schliessen", "Fenster schließen"), ("größe", "Groesse, Grösse"), ("kich thuoc", "Ki\u{301}ch thu\u{31b}o\u{301}c")] {
             assert!(mentions(typed, &[text]), "{typed}");
+        }
+    }
+    #[test]
+    fn plain_letters_around_accents_are_copied_as_they_are() {
+        for (text, small) in [("", ""), ("ABC xyz 1!", "abc xyz 1!"), ("éABCÉ", "eabce"), ("Straße IN Łódź\n", "strasse in lodz\n"), ("E\u{301}A\u{301}", "ea"), ("日本GO", "日本go")] {
+            assert_eq!(plain(text), small);
         }
     }
     #[test]
