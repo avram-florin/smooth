@@ -62,12 +62,15 @@ pub struct Shared {
     /// Figures of equal width, so clocks and percentages do not wobble.
     tabular: IDWriteTypography,
     widths: RefCell<Widths>,
+    signs: RefCell<Signs>,
     /// Texts that did not fit where they were drawn, once somebody asked for them.
     cut: RefCell<Option<std::collections::BTreeSet<String>>>,
 }
 
 /// The size of a line of text, by its text, size, weight and digits.
 type Widths = HashMap<(String, u32, u16, char), (f32, f32)>;
+/// Coloured signs as they were painted, by the sign, its weight, and its size, the scale and the colour of the text.
+type Signs = HashMap<(String, u16, [u32; 6]), Rc<Bitmap>>;
 
 impl Shared {
     pub(crate) fn new(factory: &ID2D1Factory1) -> Result<Self> {
@@ -81,6 +84,7 @@ impl Shared {
                 old_icons: false,
                 tabular,
                 widths: Default::default(),
+                signs: Default::default(),
                 cut: Default::default(),
                 formats: Default::default(),
                 family: RefCell::new(("Segoe UI Variable Text".into(), "Segoe UI Variable Display".into())),
@@ -96,8 +100,13 @@ impl Shared {
     pub fn set_family(&self, name: &str) {
         let sys = name.is_empty() || !self.has_family(name);
         *self.family.borrow_mut() = if sys { ("Segoe UI Variable Text".into(), "Segoe UI Variable Display".into()) } else { (name.into(), name.into()) };
+        self.forget();
+    }
+    /// The typeface is another one.
+    fn forget(&self) {
         self.formats.borrow_mut().clear();
         self.widths.borrow_mut().clear();
+        self.signs.borrow_mut().clear();
     }
     /// Texts that were drawn since the last call and had to be cut. Nothing is collected before the first one.
     pub fn cut(&self) -> Vec<String> {
@@ -108,8 +117,7 @@ impl Shared {
         let news = self.zero.replace(zero) != zero || *self.locale.borrow() != tag;
         if news {
             *self.locale.borrow_mut() = tag.into();
-            self.formats.borrow_mut().clear();
-            self.widths.borrow_mut().clear();
+            self.forget();
         }
         news
     }
@@ -335,6 +343,10 @@ pub struct Painter<'a> {
     verbatim: Cell<bool>,
 }
 
+/// A single sign that asks for its colours, such as the sun of the weather. A digit can be shown as another one.
+fn coloured(s: &str) -> bool {
+    s.ends_with('\u{fe0f}') && s.chars().count() == 2 && !s.starts_with(|c: char| c.is_ascii_digit())
+}
 fn c(v: Color) -> D2D1_COLOR_F {
     D2D1_COLOR_F { r: v.r, g: v.g, b: v.b, a: v.a }
 }
@@ -547,9 +559,52 @@ impl<'a> Painter<'a> {
                 cut.insert(s.to_string());
             }
         }
-        if s.is_empty() || a.w <= 0.0 || !self.sees(a) {
+        if s.is_empty() || a.w <= 0.0 || !self.sees(a) || (coloured(s) && self.sign(s, a, t)) {
             return;
         }
+        self.write(s, a, t);
+    }
+    /// A coloured sign is made of many layers, and painting it takes 2 to 3 ms each time. So it is painted once, and then
+    /// only copied, to whole pixels. Returns whether that worked.
+    fn sign(&self, s: &str, a: Rect, t: TextStyle) -> bool {
+        let (w, h) = self.gfx.shared.measured(s, t.size, t.weight, None, self.zero());
+        let (pw, ph) = ((w * self.scale).ceil(), (h * self.scale).ceil());
+        if t.wrap || w <= 0.0 || w > a.w {
+            return false;
+        }
+        let key = (s.to_string(), t.weight, [t.size, self.scale, t.color.r, t.color.g, t.color.b, t.color.a].map(f32::to_bits));
+        let signs = &self.gfx.shared.signs;
+        let kept = signs.borrow().get(&key).cloned();
+        let Some(b) = kept.or_else(|| {
+            let alone = TextStyle { align: Align::Left, ..t };
+            let px = self.gfx.offscreen(pw as u32, ph as u32, self.scale, |p| p.write(s, p.area(), alone)).ok()?;
+            let b = Bitmap::new(pw as u32, ph as u32, px);
+            let mut all = signs.borrow_mut();
+            if all.len() > 100 {
+                all.clear();
+            }
+            all.insert(key, b.clone());
+            Some(b)
+        }) else {
+            return false;
+        };
+        let Some(img) = self.upload(&b) else { return false };
+        let a = self.at(a);
+        let x = match t.align {
+            Align::Center => a.cx() - w / 2.0,
+            Align::Left if !self.mirrored => a.x,
+            Align::Right if self.mirrored => a.x,
+            _ => a.right() - w,
+        };
+        // Where Direct2D puts a sign: what goes to a whole pixel is the line it stands on, not the top of its box.
+        let (k, line) = (self.scale, self.gfx.shared.baseline(s, t.size, t.weight));
+        let left = (x * k + self.base.M31).round();
+        let top = ((a.cy() + line) * k + self.base.M32).round() - (ph / 2.0 + line * k).round();
+        let to = rect((left - self.base.M31) / k, (top - self.base.M32) / k, pw / k, ph / k);
+        unsafe { self.dc.DrawBitmap(&img, Some(&r(to)), 1.0, D2D1_INTERPOLATION_MODE_NEAREST_NEIGHBOR, None, None) }
+        true
+    }
+    fn write(&self, s: &str, a: Rect, t: TextStyle) {
         let Some(b) = self.brush(t.color) else { return };
         unsafe {
             let sh = &self.gfx.shared;
