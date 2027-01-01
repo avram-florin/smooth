@@ -305,6 +305,8 @@ impl Overlay {
         let touch = Touch::new(gfx, edge.turn((620.0 * scale, 150.0 * scale)), Self::glow(st))?;
         let feeler = c.CreateSpriteVisual()?;
         feeler.SetSize(Vector2 { X: 1.0, Y: 1.0 })?;
+        // It counts for the blur all the same, but would be a bright dot over a dark window.
+        feeler.SetOpacity(0.004)?;
         desk.Children()?.InsertAtTop(&feeler)?;
         desk.Children()?.InsertAtTop(&touch.visual)?;
         desk.Children()?.InsertAtTop(&bars)?;
