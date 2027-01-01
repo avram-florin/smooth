@@ -392,6 +392,10 @@ impl App {
                 let gone = self.st.stash.clear();
                 self.forget_pictures(gone);
             }
+            Act::ClipsClear => {
+                let gone = self.st.stash.clear_those(&self.st.clips);
+                self.forget_pictures(gone);
+            }
             Act::TodoDone(i) => {
                 if let Some(t) = self.st.todos.get_mut(i) {
                     t.done ^= true;

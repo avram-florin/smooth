@@ -153,6 +153,7 @@ Stopwatch = ساعة إيقاف
 Timer: 1h 30… = مؤقت: 1 س 30 د…
 Delete = حذف
 Clear everything = مسح الكل
+Delete what is shown = حذف المعروض
 Later = لاحقًا
 Not now = ليس الآن
 Earlier = سابقًا

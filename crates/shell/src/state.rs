@@ -311,6 +311,8 @@ pub enum Act {
     StashPin(u64),
     StashDelete(u64),
     StashClear,
+    /// Only what the list shows.
+    ClipsClear,
     /// Copy the words in a picture.
     Words(String),
     /// Look at what is selected in the list with all the room there is, or go back to the list.

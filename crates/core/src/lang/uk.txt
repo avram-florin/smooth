@@ -149,6 +149,7 @@ Stopwatch = Секундомір
 Timer: 1h 30… = Таймер: 1г 30хв…
 Delete = Видалити
 Clear everything = Очистити все
+Delete what is shown = Видалити показане
 Later = Пізніше
 Not now = Не зараз
 Earlier = Раніше

@@ -319,7 +319,14 @@ impl Stash {
     }
     /// Pinned things survive.
     pub fn clear(&mut self) -> Vec<String> {
-        let (keep, gone) = std::mem::take(&mut self.items).into_iter().partition(|i| i.pinned);
+        self.clear_if(|_| true)
+    }
+    /// The same with only some of them: what somebody was looking at.
+    pub fn clear_those(&mut self, ids: &[u64]) -> Vec<String> {
+        self.clear_if(|i| ids.contains(&i.id))
+    }
+    fn clear_if(&mut self, goes: impl Fn(&StashItem) -> bool) -> Vec<String> {
+        let (gone, keep) = std::mem::take(&mut self.items).into_iter().partition(|i| !i.pinned && goes(i));
         self.items = keep;
         images(&gone)
     }
@@ -558,6 +565,20 @@ mod tests {
         assert!(!kept.contains("111222") && kept.contains("333444") && s.items.len() == 3, "{kept}");
         assert_eq!(serde_json::from_str::<Stash>(&kept).unwrap().next, 3, "the next one gets a number of its own");
         assert!(s.forget_codes() && !s.forget_codes() && s.items.len() == 2);
+    }
+    #[test]
+    fn only_what_was_found_is_cleared() {
+        let mut s = Stash::default();
+        for (n, t) in ["red car", "red house", "blue car"].into_iter().enumerate() {
+            s.push(text(t), n as i64, None);
+        }
+        s.push(StashKind::Image("red.png".into()), 3, None);
+        s.items.iter_mut().find(|i| i.kind == text("red house")).unwrap().pinned = true;
+        let red = s.find("red", Sort::Texts);
+        assert_eq!((red.len(), s.clear_those(&red).len()), (2, 0));
+        assert_eq!(s.items.iter().map(|i| i.line()).collect::<Vec<_>>(), ["", "blue car", "red house"], "what was not on the list stays, and so does what is pinned");
+        assert_eq!(s.clear_those(&s.find("", Sort::Pictures)), ["red.png"], "the file of a picture goes with it");
+        assert!(s.clear_those(&[]).is_empty() && s.items.len() == 2);
     }
     #[test]
     fn old_things_go_unless_they_are_pinned() {

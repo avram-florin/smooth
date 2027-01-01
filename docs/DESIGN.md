@@ -227,7 +227,8 @@ goes back to where it was before Start.
 `core/stash.rs` keeps the list, `shell/clips.rs` does everything with it. Pictures are saved the way they were copied, each in a folder
 of its own, so that the file can have a name that says something wherever it is dragged to. The folder is named after the
 picture, so the same one is never there twice. There is room for 60 pictures and 150 other things, or for fewer or more if somebody wants that; what
-is kept for good does not count. What is to be forgotten after some days goes with the minute of the clock, so nothing runs for it.
+is kept for good does not count. The button that clears the list under Win+V goes by what the list shows, so after a search or with only the
+pictures it leaves the rest alone. What is to be forgotten after some days goes with the minute of the clock, so nothing runs for it.
 
 The list and its pictures are sealed with the key Windows keeps for the user (`platform/vault.rs`), so another account, or a disk in another
 computer, shows nothing. It does not help against programs of the same user. What older versions wrote is read as it is. A picture that another

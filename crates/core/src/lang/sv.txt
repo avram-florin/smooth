@@ -148,6 +148,7 @@ Stopwatch = Stoppur
 Timer: 1h 30… = Timer: 1h 30…
 Delete = Ta bort
 Clear everything = Rensa allt
+Delete what is shown = Ta bort det som visas
 Later = Senare
 Not now = Inte nu
 Earlier = Tidigare

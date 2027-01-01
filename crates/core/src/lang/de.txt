@@ -144,6 +144,7 @@ Stopwatch = Stoppuhr
 Timer: 1h 30… = Timer: 1h 30…
 Delete = Löschen
 Clear everything = Alles leeren
+Delete what is shown = Angezeigtes löschen
 Later = Später
 Not now = Nicht jetzt
 Earlier = Früher

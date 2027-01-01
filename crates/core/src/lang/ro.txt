@@ -146,6 +146,7 @@ Stopwatch = Cronometru
 Timer: 1h 30… = Timer: 1h 30…
 Delete = Șterge
 Clear everything = Golește tot
+Delete what is shown = Șterge ce se vede
 Later = Mai târziu
 Not now = Nu acum
 Earlier = Mai devreme

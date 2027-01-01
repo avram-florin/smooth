@@ -143,6 +143,7 @@ Stopwatch = Stoper
 Timer: 1h 30… = Minutnik: 1h 30…
 Delete = Usuń
 Clear everything = Wyczyść wszystko
+Delete what is shown = Usuń to, co widać
 Later = Później
 Not now = Nie teraz
 Earlier = Wcześniej
