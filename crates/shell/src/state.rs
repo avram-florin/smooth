@@ -844,11 +844,14 @@ pub struct NoteRow {
     pub open: bool,
 }
 /// All apps in the order of the language in use, and the letters it takes for that.
-pub fn in_order(mut apps: Vec<os::apps::App>) -> (Vec<os::apps::App>, Initials) {
+pub fn in_order(apps: Vec<os::apps::App>) -> (Vec<os::apps::App>, Initials) {
     let signs = apps.iter().flat_map(|a| [&a.name, &a.folder]).filter_map(|n| applist::eastern(n));
     let initials = os::util::initials(smooth_core::i18n::tag(), signs);
-    apps.sort_by_cached_key(|a| smooth_core::search::plain(&applist::read(&a.name, &initials)));
-    (apps, initials)
+    (sorted(apps, &initials), initials)
+}
+pub fn sorted(mut apps: Vec<os::apps::App>, initials: &Initials) -> Vec<os::apps::App> {
+    apps.sort_by_cached_key(|a| applist::order(&a.name, initials));
+    apps
 }
 
 impl State {

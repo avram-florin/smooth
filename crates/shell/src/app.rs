@@ -1943,10 +1943,11 @@ impl App {
                 self.say(tr("The pins are in Start now"), "");
             }
             Msg::Apps(v) => {
-                let (v, initials) = in_order(v);
+                let v = sorted(v, &st.initials);
                 if st.apps == v {
                     return;
                 }
+                let (v, initials) = in_order(v);
                 let gone = st.apps.iter().filter(|a| !v.iter().any(|b| b.id == a.id));
                 // Before Windows knew a new app there was at best the icon of its window to be had. The first list
                 // is no news, though: only what could not be found comes again.

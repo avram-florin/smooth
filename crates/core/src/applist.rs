@@ -45,12 +45,17 @@ fn letter(name: &str, initials: &Initials) -> (u8, char) {
     }
 }
 /// A name with its letter in front where that is not written, to put it in order by.
-pub fn read(name: &str, initials: &Initials) -> String {
+fn read(name: &str, initials: &Initials) -> String {
     let letter = eastern(name).and_then(|c| initials.get(&c));
     letter.into_iter().copied().chain(name.trim_start().chars()).collect()
 }
 fn key(name: &str, initials: &Initials) -> (u8, String) {
     (letter(name, initials).0, read(name, initials).chars().map(fold).collect())
+}
+
+/// Where a name goes in the grid, which has no folders.
+pub fn order(name: &str, initials: &Initials) -> (u8, String) {
+    (letter(name, initials).0, crate::search::plain(&read(name, initials)))
 }
 
 /// `apps` are names and folders. A folder with a single app would only be in the way of it.
@@ -166,8 +171,12 @@ mod tests {
         assert_eq!(show(&[("…more", ""), ("Zoom", "")], &[]), ["[#]", "…more", "[Z]", "Zoom"]);
         let initials = initials.into();
         let mut names = apps.map(|a| a.0);
-        names.sort_by_cached_key(|n| crate::search::plain(&read(n, &initials)));
+        names.sort_by_cached_key(|n| order(n, &initials));
         assert_eq!(letters(names.into_iter(), &initials), [('#', 0), ('B', 1), ('W', 4), ('X', 6), ('く', 7), ('ㅁ', 8), ('…', 9)]);
+        // Both signs are without a letter here, and one of them comes before ㅁ and one after it.
+        let mut names = ["東京", "메모장", "ひらがな", "【A】", "Word"];
+        names.sort_by_cached_key(|n| order(n, &initials));
+        assert_eq!(letters(names.into_iter(), &initials), [('#', 0), ('W', 1), ('ㅁ', 2), ('…', 3)]);
     }
     #[test]
     fn a_group_of_windows_has_a_letter_or_none() {
