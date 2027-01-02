@@ -34,7 +34,7 @@ pub fn uninstalls(target: &str, args: &str) -> bool {
     let file = target.to_lowercase();
     let stem = file.rsplit('\\').next().unwrap_or_default().trim_end_matches(".exe").trim_end_matches(|c: char| c.is_ascii_digit());
     // Not `uninstaller`, which is what programs made for removing others call themselves.
-    let own = stem.rsplit(|c: char| !c.is_alphanumeric()).next().is_some_and(|w| ["unins", "uninst", "uninstall"].contains(&w));
+    let own = file.ends_with(".exe") && stem.rsplit(|c: char| !c.is_alphanumeric()).next().is_some_and(|w| ["unins", "uninst", "uninstall"].contains(&w));
     let asked = |w: &str| w.strip_prefix(['/', '-']).is_some_and(|w| w.starts_with('x') || w == "uninstall");
     own || stem == "msiexec" && args.to_lowercase().split_whitespace().any(asked)
 }
@@ -188,7 +188,9 @@ mod tests {
         {
             assert!(uninstalls(target, args), "{target}");
         }
-        for (target, args) in [("", ""), (r"C:\Mail\mail.exe", "/x"), (r"C:\Uninstall\Tool.exe", ""), (r"C:\Revo\RevoUninstaller.exe", ""), (r"C:\Windows\System32\msiexec.exe", "/i {1}")] {
+        for (target, args) in
+            [("", ""), (r"C:\Mail\mail.exe", "/x"), (r"C:\Uninstall\Tool.exe", ""), (r"C:\Mail\Uninstall", ""), (r"C:\Revo\RevoUninstaller.exe", ""), (r"C:\Windows\System32\msiexec.exe", "/i {1}")]
+        {
             assert!(!uninstalls(target, args), "{target}");
         }
     }
