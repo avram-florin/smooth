@@ -384,7 +384,7 @@ impl Lens {
     }
     /// Send it to a place instead, on a spring or at once.
     pub fn send(&self, x: f32, on: Option<Spring>) -> Result<()> {
-        if self.sent.replace(x) == x && on.is_some() {
+        if self.sent.replace(x) == x {
             return Ok(());
         }
         go(&self.props, h!("x"), None, x, on, Duration::ZERO)

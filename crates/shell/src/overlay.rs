@@ -1198,6 +1198,9 @@ impl Overlay {
     /// Where only one icon grows, the growth goes on a spring from one to the next: the pointer may cross from icon to icon in
     /// a single step.
     pub fn lens_to(&self, st: &State, (x, y): (f32, f32), on: Option<Spring>) {
+        if !st.cfg.bar.magnify {
+            return;
+        }
         let Some(s) = self.surface(Slot::Bar(Island::Apps)) else { return };
         let x = self.edge.turn((x - s.rect.x, y - s.rect.y)).0;
         let _ = if st.cfg.bar.neighbours { self.lens.follow(x * self.scale) } else { self.lens.send(pointed_at(&s.page.out, self.edge, x) * self.scale, on) };
