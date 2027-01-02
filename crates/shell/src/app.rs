@@ -1978,7 +1978,7 @@ impl App {
                 self.schedule_icon_retry();
                 self.refresh_search();
                 self.dirty |= topic::APPS | topic::SEARCH;
-                if first {
+                if first && !self.st.cfg.search.windows_start {
                     if self.st.cfg.search.recent {
                         jobs::recent(&self.link);
                     }
@@ -3013,7 +3013,8 @@ impl App {
             // Painting has left some 28 MB at hand.
             return self.after(Tick::Trim, 1000);
         }
-        if self.panel().is_some() || self.game {
+        // A film or a game comes first, and nobody opens Start on a locked screen.
+        if self.panel().is_some() || self.game || !self.visible || wins::fullscreen(wins::foreground()).is_some() {
             return;
         }
         self.st.user_picture = util::account_picture();
