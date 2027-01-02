@@ -2500,11 +2500,12 @@ impl App {
             jobs::apps(&self.link, search.folders && search.apps_as == AppsAs::List);
         }
     }
-    /// Look at the apps again in `ms`, and twice more: Windows takes some seconds to put a new shortcut into its own
-    /// list, or to drop one, and does not say when it has.
+    /// Look at the apps again in `ms`, and three times more: Windows takes some seconds to put a new shortcut into its own
+    /// list, or to drop one, and does not say when it has. The last look is for the icon of a file that was just being
+    /// written at the one before.
     fn apps_changed(&mut self, ms: u64) {
         self.apps_at = None;
-        self.apps_again = vec![10_000, 4000];
+        self.apps_again = vec![3000, 10_000, 4000];
         self.later(Tick::Apps, ms);
     }
     /// Apps may have got other icons. Those on show stay until the new ones are there.

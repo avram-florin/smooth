@@ -10,7 +10,8 @@ use windows::Win32::Foundation::*;
 use windows::Win32::Graphics::Gdi::DeleteObject;
 use windows::Win32::Storage::EnhancedStorage::*;
 use windows::Win32::Storage::FileSystem::{
-    FindCloseChangeNotification, FindFirstChangeNotificationW, FindNextChangeNotification, FILE_NOTIFY_CHANGE, FILE_NOTIFY_CHANGE_DIR_NAME, FILE_NOTIFY_CHANGE_FILE_NAME, FILE_NOTIFY_CHANGE_LAST_WRITE,
+    FindCloseChangeNotification, FindFirstChangeNotificationW, FindNextChangeNotification, GetDriveTypeW, FILE_NOTIFY_CHANGE, FILE_NOTIFY_CHANGE_DIR_NAME, FILE_NOTIFY_CHANGE_FILE_NAME,
+    FILE_NOTIFY_CHANGE_LAST_WRITE,
 };
 use windows::Win32::Storage::Packaging::Appx::{GetStagedPackageOrigin, PackageOrigin, PackageOrigin_Inbox};
 use windows::Win32::System::Com::*;
@@ -489,7 +490,8 @@ fn on_a_drive(place: &str) -> bool {
     place.strip_prefix("file:///").unwrap_or(place).get(1..2) == Some(":")
 }
 /// What the icon of an app is made from: the folder of its package, which is another one with each version, or the file it
-/// is in, which one there, and when that file was last written. Nothing while that file is missing, as during an update.
+/// is in, which one there, and when that file was last written. Nothing while that file is missing or has just been written, as
+/// during an update: half of it would give a blank icon.
 pub fn icon_source(id: &str) -> Option<String> {
     let it = item(id).ok()?;
     if id.contains('!') && !id.contains('\\') {
@@ -501,9 +503,13 @@ pub fn icon_source(id: &str) -> Option<String> {
         x.GetIconLocation(GIL_FORSHELL, &mut path, &mut index, &mut flags).ok()?;
     }
     let path = crate::util::text(&path);
-    // Asking for a file on the network could wake a computer that sleeps.
-    let local = path.get(1..3) == Some(":\\");
-    let written = if local { Some(std::fs::metadata(&path).ok()?.modified().ok()?) } else { None };
+    // Asking for a file on the network could wake a computer that sleeps, also where it has a letter here.
+    let drive = path.get(..3).filter(|d| d.ends_with(":\\"));
+    let fixed = drive.is_some_and(|d| unsafe { GetDriveTypeW(&HSTRING::from(d)) } == crate::stats::FIXED);
+    let written = if fixed { Some(std::fs::metadata(&path).ok()?.modified().ok()?) } else { None };
+    if written.and_then(|t| t.elapsed().ok()).is_some_and(|t| t < std::time::Duration::from_secs(2)) {
+        return None;
+    }
     Some(format!("{path}|{index}|{written:?}"))
 }
 /// The icon straight from the file it is in. The usual way leaves every icon it has touched in a
@@ -1210,6 +1216,15 @@ mod tests {
         assert_eq!(first, source(explorer), "written, but with the same icon");
         assert_ne!(first, source(notepad));
         assert_eq!(source(w!(r"C:\Windows\not there.exe")), None, "Windows would give a blank one");
+        // While an update writes it, a file can be there and have no icon yet.
+        let new = file.with_extension("ico");
+        std::fs::write(&new, "half of it").unwrap();
+        let name = HSTRING::from(new.as_os_str());
+        assert_eq!(source(PCWSTR(name.as_ptr())), None);
+        let earlier = std::time::SystemTime::now() - std::time::Duration::from_secs(5);
+        std::fs::File::options().write(true).open(&new).unwrap().set_modified(earlier).unwrap();
+        assert!(icon_source(&id).is_some());
+        std::fs::remove_file(&new).unwrap();
         std::fs::remove_file(&file).unwrap();
         assert_eq!(icon_source(&id), None);
     }
