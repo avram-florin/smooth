@@ -37,6 +37,11 @@ fn buttons(edge: Edge, scale: f32, whole: i32) -> i32 {
     ((if edge.upright() { BUTTONS_HIGH } else { BUTTONS } * scale).round() as i32).min(whole)
 }
 
+/// Does this part of a screen that is `wide`, in its pixels, reach them where they are on a maximised window?
+fn over_buttons(r: Rect, wide: f32, scale: f32) -> bool {
+    r.right() > wide - BUTTONS * scale && r.y < BUTTONS_HIGH * scale
+}
+
 /// Something open on a screen.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Panel {
@@ -1341,6 +1346,12 @@ impl Overlay {
             self.mask(st);
         }
     }
+    /// Would an island that stays lie over the buttons of a window there?
+    pub fn in_the_way(&self, st: &State, i: Island) -> bool {
+        // A pill that is out alone is somewhere else, and would come and go by turns.
+        let place = || if self.alone && i == Island::Pill { self.resting_island(st, i) } else { self.island(i) };
+        self.spared > 0 && place().is_some_and(|r| over_buttons(px(r, self.scale), self.m.w as f32, self.m.scale))
+    }
     /// Is this point of the desktop in a corner that was left? A bar that is out has all of its edge.
     pub fn spares(&self, (x, y): (i32, i32)) -> bool {
         self.side != Side::Here && if self.edge == Edge::Right { y < self.m.y + self.spared } else { x >= self.m.x + self.m.w - self.spared }
@@ -1636,6 +1647,8 @@ mod tests {
         assert_eq!([1.0, 1.25, 1.5, 2.0].map(|k| buttons(Edge::Top, k, 3840)), [138, 173, 207, 276]);
         assert_eq!(buttons(Edge::Top, 2.0, 200), 200);
         assert_eq!(buttons(Edge::Right, 1.5, 2160), 72, "an upright bar only leaves their height");
+        let over = |x, y| over_buttons(rect(x, y, 200.0, 69.0), 3840.0, 1.5);
+        assert!(over(3628.0, 12.0) && !over(3400.0, 12.0) && !over(3628.0, 72.0));
     }
     #[test]
     fn refreshes_do_not_starve_pending_window_previews() {

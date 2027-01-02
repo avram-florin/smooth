@@ -2776,8 +2776,9 @@ impl App {
             let shot = panel.is_some() && self.panel() == Some(&What::Shot);
             // Nor does the pill, while it is pointed at.
             let pointed = s.side == Side::Pill && matches!(self.hover, Some((w, Slot::Bar(Island::Pill), _)) if w == s.input);
-            // Where something is full screen, everybody leaves.
-            let stays: Vec<_> = if away && !full { self.st.stays_on(id) } else { vec![] };
+            // Where something is full screen, everybody leaves. The buttons of a window come first, too.
+            let mut stays = if away && !full { self.st.stays_on(id) } else { vec![] };
+            stays.retain(|i| !s.in_the_way(&self.st, *i));
             let side = Side::of(Scene {
                 away,
                 revealed: self.revealed == Some(id),
