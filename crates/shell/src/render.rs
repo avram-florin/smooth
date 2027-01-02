@@ -1210,7 +1210,7 @@ mod tests {
     fn nothing_is_in_the_margin_beside_a_list() {
         let easel = crate::ui::tests::Easel::new();
         let ctx = Ctx { apps: 0, monitor: 0, w: 1366.0, h: 600.0 };
-        let lists = "month notes-many start start-small start-large start-list start-folder search clips clips-pictures quick quick-all mixer wifi bluetooth vpn sound lyrics power weather update find menu menu-fonts menu-language menu-letters menu-start menu-bar menu-system";
+        let lists = "month notes-many start start-small start-large start-list start-folder search clips clips-pictures quick quick-all mixer wifi bluetooth vpn sound tray-pins lyrics player-lyrics widget-apps widget-ai widget-wallpaper power weather update find menu menu-fonts menu-language menu-letters menu-start menu-bar menu-system";
         let pages = Page::ALL.map(What::Settings);
         let (mut seen, mut bad) = (0, vec![]);
         for (name, rtl) in lists.split(' ').chain(["home"]).flat_map(|n| [(n, false), (n, true)]) {
@@ -1235,6 +1235,6 @@ mod tests {
                 }
             }
         }
-        assert!(bad.is_empty() && seen > 60, "{seen} lists\n{}", bad.join("\n"));
+        assert!(bad.is_empty() && seen > 70, "{seen} lists\n{}", bad.join("\n"));
     }
 }
