@@ -90,7 +90,7 @@ pub fn islands(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f
         let spared = Bar::ZONES.map(|z| of(z) + if bar.zone(Island::Pill) == Some(z) { spare } else { 0.0 });
         let still = bar.zone(Island::Apps).map_or(0.0, |z| room_for(spared, z, width, GAP, margin));
         let fit = |room: f32| bar::titles(st, *ctx, room - 10.0 - always - icons).0;
-        ctx.title = title.max(fit(still)).max(fit(all).min(bar::TITLE_MIN));
+        ctx.title = title.max(fit(still)).max(fit(all - spare).min(bar::TITLE_MIN));
     }
     let lay = |title: f32| {
         let ctx = Ctx { title, ..*ctx };
@@ -643,7 +643,7 @@ mod tests {
         (st.cfg.bar.several, st.cfg.bar.titles) = (smooth_core::config::Several::Apart, true);
         for zone in Bar::ZONES {
             st.cfg.bar.put(Island::Apps, Some(zone));
-            for n in [3, 18, 24] {
+            for n in [3, 18, 23] {
                 st.tasks = (1..=n).map(|i| smooth_core::tasks::Task { id: i.to_string(), windows: vec![i], pinned: false }).collect();
                 let mut look = |on, grown| {
                     st.cfg.bar.titles = on;
@@ -658,16 +658,26 @@ mod tests {
                 assert!(look(true, grown).0.len() >= look(false, grown).0.len(), "{zone:?} {n}: titles cost no island beside a panel");
             }
         }
-        // A pill that comes and goes leaves the titles as they are.
-        st.cfg.bar.put(Island::Apps, Some(Zone::Middle));
-        st.cfg.bar.titles = true;
-        st.tasks = (1..=8).map(|i| smooth_core::tasks::Task { id: i.to_string(), windows: vec![i], pinned: false }).collect();
-        let mut title = |at_rest| {
-            st.cfg.pill.at_rest = at_rest;
-            islands(&st, &sh, &mut ctx, None);
-            ctx.title
-        };
-        assert_eq!(title(AtRest::Nothing), title(AtRest::Dot));
+    }
+    #[test]
+    fn a_pill_that_comes_and_goes_leaves_the_titles_as_they_are() {
+        let sh = shared();
+        for (w, zone) in [1920.0, 3072.0].into_iter().flat_map(|w| Bar::ZONES.map(|z| (w, z))) {
+            let (mut ctx, mut st) = screen(w, 1080.0);
+            st.cfg.bar.arrange(smooth_core::config::Layout::Windows);
+            st.cfg.bar.put(Island::Apps, Some(zone));
+            (st.cfg.bar.several, st.cfg.bar.titles) = (smooth_core::config::Several::Apart, true);
+            // Also where they only just fit.
+            for n in 1..=40 {
+                st.tasks = (1..=n).map(|i| smooth_core::tasks::Task { id: i.to_string(), windows: vec![i], pinned: false }).collect();
+                let mut title = |at_rest| {
+                    st.cfg.pill.at_rest = at_rest;
+                    islands(&st, &sh, &mut ctx, None);
+                    ctx.title
+                };
+                assert_eq!(title(AtRest::Nothing), title(AtRest::Dot), "{w} {zone:?} {n}");
+            }
+        }
     }
     #[test]
     fn knows_when_there_are_more_apps() {
