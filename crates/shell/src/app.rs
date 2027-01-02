@@ -654,6 +654,8 @@ impl App {
         a.look_around();
         // Explorer can take its time over what it is asked next, and without this there would be no bar at all until it has answered.
         a.first_picture();
+        // Much of what follows counts on being painted with everything else.
+        a.dirty |= topic::ALL;
         // take_over reserves space after asking Explorer to hide its bar. Reserving it
         // in build would queue a strip helper per screen ahead of that request.
         a.take_over();
