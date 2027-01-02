@@ -764,3 +764,32 @@ impl Drop for Painter<'_> {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use windows::Win32::System::WinRT::*;
+
+    #[test]
+    fn only_a_single_coloured_sign_is_kept_and_once_for_each_look() {
+        // The compositor wants one on its thread.
+        let queue = DispatcherQueueOptions { dwSize: size_of::<DispatcherQueueOptions>() as u32, threadType: DQTYPE_THREAD_CURRENT, apartmentType: DQTAT_COM_STA };
+        let _queue = unsafe { CreateDispatcherQueueController(queue) }.unwrap();
+        let gfx = Gfx::new().unwrap();
+        let color = Color { r: 1.0, g: 1.0, b: 1.0, a: 1.0 };
+        let kept = |s: &str, size: f32, scale: f32| {
+            let style = TextStyle { size, weight: 400, align: Align::Center, color, wrap: false };
+            gfx.offscreen(120, 120, scale, |p| p.text(s, p.area(), style)).unwrap();
+            gfx.shared.signs.borrow().len()
+        };
+        // A digit can be shown as another one, and two signs are a text.
+        for s in ["12°", "1\u{fe0f}", "☀", "☀️ ", "☀️☁️"] {
+            assert_eq!(kept(s, 17.0, 1.0), 0, "{s}");
+        }
+        for (s, size, scale, n) in [("☀️", 17.0, 1.0, 1), ("☀️", 17.0, 1.0, 1), ("☁️", 17.0, 1.0, 2), ("☀️", 20.0, 1.0, 3), ("☀️", 17.0, 1.5, 4), ("☁️", 17.0, 1.0, 4)] {
+            assert_eq!(kept(s, size, scale), n, "{s} {size} {scale}");
+        }
+        gfx.shared.set_family("Segoe UI");
+        assert!(gfx.shared.signs.borrow().is_empty());
+    }
+}

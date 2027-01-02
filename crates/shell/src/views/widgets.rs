@@ -939,7 +939,7 @@ mod tests {
         let _queue = unsafe { CreateDispatcherQueueController(queue) }.unwrap();
         let gfx = smooth_compose::Gfx::new().unwrap();
         for sky in [Sky::Clear, Sky::Partly, Sky::Cloudy, Sky::Fog, Sky::Rain, Sky::Snow, Sky::Storm] {
-            for (day, size, scale) in [(true, 17.0, 1.0), (false, 17.0, 1.25), (true, 42.0, 1.5), (false, 14.0, 2.0)] {
+            for (day, size, scale) in [true, false].into_iter().flat_map(|day| [(day, 17.0, 1.0), (day, 17.0, 1.25), (day, 42.0, 1.5), (day, 14.0, 2.0)]) {
                 let style = Ui::style(size, 400, smooth_core::color::rgb(0xffffff), smooth_compose::Align::Left);
                 let sign = sky_glyph(sky, day);
                 // The same with a space behind it is an ordinary text. The line it stands on goes to another pixel on the way down.
