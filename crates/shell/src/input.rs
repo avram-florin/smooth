@@ -481,6 +481,8 @@ impl App {
             Some(what) => {
                 self.open_more(what, self.screens[n].m.id, r);
             }
+            // The keyboard goes back to the entry it came from, not to the top.
+            None if matches!(self.focus, Some((_, Slot::More, _))) => self.leave_more(),
             None => self.close_more(),
         }
     }
