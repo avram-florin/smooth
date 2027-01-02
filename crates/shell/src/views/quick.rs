@@ -350,14 +350,15 @@ pub fn mode_name(m: Mode) -> &'static str {
     }
 }
 
-/// What the tile says about the network. Why there is no internet is in the list, here is little room for it. A connection
-/// that goes through the Wi-Fi, such as a VPN, says nothing about the Wi-Fi itself.
+/// What the tile says about the network: its name, unless it asks for a sign-in. Why there is no internet is in the list, here is
+/// little room for it, and where the check of Windows is blocked every network would seem to have none. A connection that goes
+/// through the Wi-Fi, such as a VPN, says nothing about the Wi-Fi itself.
 fn network(st: &State) -> &str {
     let n = &st.net;
     let wifi = n.wifi_name.as_deref().filter(|s| !s.is_empty());
     match wifi {
         Some(name) if !n.wireless => name,
-        _ if cut_off(st).is_some() => tr("No internet"),
+        _ if n.portal => tr("No internet"),
         _ => wifi.or(Some(n.name.as_str()).filter(|s| !s.is_empty())).unwrap_or(tr("Not connected")),
     }
 }
@@ -779,7 +780,7 @@ pub fn body(ui: &mut Ui, q: Quick) {
                         r.cut_right(8.0);
                     }
                     ui.text(&w.ssid, rect(r.x, r.y + 4.0, r.w, 20.0), 13.0, 600, c.text);
-                    ui.text(why.unwrap_or(tr("Connected")), rect(r.x, r.y + 22.0, r.w, 16.0), 11.5, 400, if why.is_some() { c.warn } else { c.dim });
+                    ui.text(why.unwrap_or(tr("Connected")), rect(r.x, r.y + 22.0, r.w, 16.0), 11.5, 400, if why.is_some() && st.net.portal { c.warn } else { c.dim });
                 } else if st.net.failed.as_deref() == Some(&w.ssid) {
                     ui.text(&w.ssid, rect(r.x, r.y + 4.0, r.w, 20.0), 13.0, 400, c.text);
                     ui.text(tr("Could not connect"), rect(r.x, r.y + 22.0, r.w, 16.0), 11.5, 400, c.warn);
@@ -966,14 +967,15 @@ mod tests {
     #[test]
     fn the_tile_speaks_of_the_wifi_and_not_of_what_goes_through_it() {
         let mut st = crate::ui::tests::state();
-        let mut says = |online, name: &str, wifi: Option<&str>, wireless| {
-            (st.net.online, st.net.name, st.net.wifi_name, st.net.wireless) = (online, name.into(), wifi.map(Into::into), wireless);
+        let mut says = |portal, name: &str, wifi: Option<&str>, wireless| {
+            (st.net.portal, st.net.name, st.net.wifi_name, st.net.wireless) = (portal, name.into(), wifi.map(Into::into), wireless);
             network(&st).to_string()
         };
-        assert_eq!(says(true, "Home", Some("Home"), true), "Home");
-        assert_eq!(says(false, "Home", Some("Home"), true), "No internet");
-        assert_eq!(says(false, "Tunnel", Some("Home"), false), "Home");
-        assert_eq!(says(false, "Cable", None, false), "No internet");
+        assert_eq!(says(false, "Home", Some("Home"), true), "Home");
+        assert_eq!(says(true, "Home", Some("Home"), true), "No internet");
+        assert_eq!(says(true, "Tunnel", Some("Home"), false), "Home");
+        assert_eq!(says(true, "Cable", None, false), "No internet");
+        assert_eq!(says(false, "Cable", None, false), "Cable");
         assert_eq!(says(false, "", None, false), "Not connected");
     }
     #[test]
