@@ -324,7 +324,11 @@ fn item(id: &str) -> Result<IShellItem> {
 
 /// An app as Windows would drag it out of its own Start menu. What takes it makes a shortcut of it.
 pub fn dragged(id: &str) -> Result<IDataObject> {
-    unsafe { item(id)?.BindToHandler(None, &BHID_DataObject) }
+    unsafe {
+        // Some apps have the path of their program as id. As that file they would lose the name they have in Start.
+        let listed = SHCreateItemFromParsingName::<_, _, IShellItem>(&HSTRING::from(format!("shell:AppsFolder\\{id}")), None);
+        listed.or_else(|_| item(id))?.BindToHandler(None, &BHID_DataObject)
+    }
 }
 
 /// The program behind a shortcut, and the arguments it is started with.
@@ -1010,15 +1014,17 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("smooth-dropped-app-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
-        unsafe {
-            OleInitialize(None).unwrap();
-            let data = dragged(EXPLORER).unwrap();
-            let there: IDropTarget = item(&dir.to_string_lossy()).unwrap().BindToHandler(None, &BHID_SFUIObject).unwrap();
+        let drop = || unsafe {
+            OleInitialize(None)?;
+            let data = dragged(EXPLORER)?;
+            let there: IDropTarget = item(&dir.to_string_lossy())?.BindToHandler(None, &BHID_SFUIObject)?;
             let mut effect = DROPEFFECT_LINK;
-            there.DragEnter(&data, MK_LBUTTON, POINTL::default(), &mut effect).unwrap();
-            assert_eq!(effect, DROPEFFECT_LINK);
-            there.Drop(&data, MK_LBUTTON, POINTL::default(), &mut effect).unwrap();
-        }
+            there.DragEnter(&data, MK_LBUTTON, POINTL::default(), &mut effect)?;
+            let offered = effect;
+            there.Drop(&data, MK_LBUTTON, POINTL::default(), &mut effect)?;
+            Result::Ok(offered)
+        };
+        let offered = drop();
         let links = || shortcuts(&dir).len();
         for _ in 0..50 {
             if links() > 0 {
@@ -1026,8 +1032,9 @@ mod tests {
             }
             std::thread::sleep(std::time::Duration::from_millis(100));
         }
-        assert_eq!(links(), 1);
+        let found = links();
         let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!((offered, found), (Ok(DROPEFFECT_LINK), 1));
     }
     #[test]
     fn programs_with_and_without_an_icon() {
